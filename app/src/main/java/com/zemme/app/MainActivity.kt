@@ -152,8 +152,8 @@ fun ZemmeApp(vm: ZemmeViewModel = hiltViewModel()) {
         else -> "home"
     }
 
-    MaterialTheme(colorScheme = lightColorScheme(primary = LocalZemmePalette.current.green, background = LocalZemmePalette.current.background, surface = Color.White, onSurface = LocalZemmePalette.current.text)) {
-        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl, LocalPersianDigits provides persianDigits) {
+    MaterialTheme(colorScheme = if (darkTheme) darkColorScheme(primary = palette.green, background = palette.background, surface = palette.surface, onSurface = palette.text) else lightColorScheme(primary = palette.green, background = palette.background, surface = palette.surface, onSurface = palette.text)) {
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl, LocalPersianDigits provides persianDigits, LocalZemmePalette provides palette) {
             Scaffold(
                 containerColor = LocalZemmePalette.current.background,
                 bottomBar = {
