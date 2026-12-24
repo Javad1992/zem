@@ -130,7 +130,7 @@ fun ZemmeApp(vm: ZemmeViewModel = hiltViewModel()) {
                 }
             ) { padding ->
                 NavHost(navController = nav, startDestination = "home", modifier = Modifier.padding(padding)) {
-                    composable("home") { HomeScreen(openActive, activities, plans, onNew = { nav.navigate("new") }, onOpen = { nav.navigate("detail/${it.id}") }, onCommitments = { nav.navigate("commitments") }, onPlanner = { nav.navigate("planner") }) }
+                    composable("home") { HomeScreen(openActive, activities, plans, all.isNotEmpty(), onNew = { nav.navigate("new") }, onOpen = { nav.navigate("detail/${it.id}") }, onCommitments = { nav.navigate("commitments") }, onPlanner = { nav.navigate("planner") }) }
                     composable("empty") { EmptyHomeScreen(onNew = { nav.navigate("new") }) }
                     composable("commitments") { CommitmentsScreen(openActive, activities, onNew = { nav.navigate("new") }, onOpen = { nav.navigate("detail/${it.id}") }, onHistory = { nav.navigate("history") }) }
                     composable("new") { NewCommitmentScreen(onBack = { nav.popBackStack() }, onSave = { title, type, count, note, amount, breakdown -> vm.addCommitment(title, type, count, note, amount, breakdown); nav.popBackStack() }) }
@@ -229,7 +229,7 @@ private fun EmptyState(message: String, detail: String, button: String? = null, 
 }
 
 @Composable
-private fun HomeScreen(items: List<CommitmentEntity>, activities: List<ActivityEntity>, plans: List<PlanEntity>, onNew: () -> Unit, onOpen: (CommitmentEntity) -> Unit, onCommitments: () -> Unit, onPlanner: () -> Unit) {
+private fun HomeScreen(items: List<CommitmentEntity>, activities: List<ActivityEntity>, plans: List<PlanEntity>, hasAnyCommitments: Boolean, onNew: () -> Unit, onOpen: (CommitmentEntity) -> Unit, onCommitments: () -> Unit, onPlanner: () -> Unit) {
     Page {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
             Column {
@@ -240,9 +240,10 @@ private fun HomeScreen(items: List<CommitmentEntity>, activities: List<ActivityE
         }
         Text("باقی، اندازه دارد", Modifier.fillMaxWidth().padding(top = 22.dp), textAlign = TextAlign.End, color = TextDark, fontSize = 21.sp, fontWeight = FontWeight.Bold)
         Text("قدم‌های کوچک، با آرامش و پیوستگی", Modifier.fillMaxWidth(), textAlign = TextAlign.End, color = Muted, fontSize = 12.sp)
-        if (items.isEmpty()) {
+        if (!hasAnyCommitments) {
             EmptyState("هنوز تعهدی ثبت نکرده‌اید.", "می‌توانید از اینجا تعهدات خود را ثبت و پیگیری کنید.", "ثبت اولین تعهد", onNew)
         } else {
+        if (items.isEmpty()) Panel(Modifier.padding(top = 18.dp)) { Text("در حال حاضر تعهد فعالی ندارید.", color = Muted, fontSize = 12.sp) }
         val todayKey = jalaliDateKey(0)
         val todayPlans = plans.count { it.dateKey == todayKey && !it.completed }
         Row(Modifier.fillMaxWidth().padding(top = 18.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
