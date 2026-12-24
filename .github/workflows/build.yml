@@ -35,10 +35,8 @@ jobs:
           test -f extracted/Zemme/settings.gradle.kts
           cp -a extracted/Zemme/. .
 
-          # Ensure the Hilt Gradle plugin is applied to the Android app module.
-          if ! grep -q 'com.google.dagger.hilt.android' app/build.gradle.kts; then
-            printf '\\napply(plugin = "com.google.dagger.hilt.android")\\n' >> app/build.gradle.kts
-          fi
+          # Apply Hilt explicitly after project configuration as a safeguard.
+          printf '\\napply(plugin = "com.google.dagger.hilt.android")\\n' >> app/build.gradle.kts
 
           # Use stable plugin versions for the CI build.
           sed -i 's/com.android.application") version "9.6.0"/com.android.application") version "9.5.0"/' build.gradle.kts
