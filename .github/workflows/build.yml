@@ -130,7 +130,7 @@ jobs:
           gp = Path("gradle.properties")
           props = gp.read_text() if gp.exists() else ""
           if "android.newDsl=false" not in props:
-              gp.write_text(props.rstrip() + "\\nandroid.newDsl=false\\n")
+              gp.write_text(props.rstrip() + chr(10) + "android.newDsl=false" + chr(10))
           wrapper = Path("gradle/wrapper/gradle-wrapper.properties")
           if wrapper.exists():
               s = wrapper.read_text()
