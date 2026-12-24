@@ -76,6 +76,26 @@ jobs:
               data = data.replace("    compileSdkMinor = 2\n", "")
               p.write_text(data)
           PY
+          # Provide the ICU4J Persian calendar API used by the Journey screen.
+          python3 - <<'PY'
+          from pathlib import Path
+          main = Path("app/src/main/java/com/zemme/app/MainActivity.kt")
+          source = main.read_text()
+          source = source.replace("import android.icu.util.PersianCalendar", "import com.ibm.icu.util.PersianCalendar")
+          source = source.replace("import java.util.PersianCalendar", "import com.ibm.icu.util.PersianCalendar")
+          main.write_text(source)
+
+          gradle = Path("app/build.gradle.kts")
+          data = gradle.read_text()
+          if "com.ibm.icu:icu4j" not in data:
+              pos = data.find("dependencies {")
+              if pos < 0:
+                  raise SystemExit("Could not locate dependencies block in app/build.gradle.kts")
+              pos += len("dependencies {")
+              data = data[:pos] + '\\n    implementation("com.ibm.icu:icu4j:77.1")' + data[pos:]
+          gradle.write_text(data)
+          PY
+
           echo "App module plugin declarations:"
           sed -n '1,25p' app/build.gradle.kts
 
