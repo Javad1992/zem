@@ -69,7 +69,8 @@ jobs:
           }
           rootProject.name = "Zemme"
           include(":app")
-          SETTINGS      - name: Set up JDK 17
+          SETTINGS
+      - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
