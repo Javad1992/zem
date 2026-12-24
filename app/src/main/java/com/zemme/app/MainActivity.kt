@@ -5,6 +5,7 @@ import android.os.Build
 import android.Manifest
 import android.content.pm.PackageManager
 import com.ibm.icu.util.PersianCalendar
+import com.ibm.icu.util.Calendar as IcuCalendar
 import android.icu.text.SimpleDateFormat as IcuSimpleDateFormat
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -631,31 +632,31 @@ private fun JourneyScreen(items: List<CommitmentEntity>, activities: List<Activi
     var monthOffset by remember { mutableIntStateOf(0) }
     var selectedMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
     val monthCalendar = remember(monthOffset, jalaliCalendar) {
-        val base: Calendar = if (jalaliCalendar) PersianCalendar() else java.util.GregorianCalendar()
-        (base.clone() as Calendar).apply {
-            add(Calendar.MONTH, monthOffset)
-            set(Calendar.DAY_OF_MONTH, 1)
+        val base: IcuCalendar = if (jalaliCalendar) PersianCalendar() else com.ibm.icu.util.GregorianCalendar()
+        (base.clone() as IcuCalendar).apply {
+            add(IcuCalendar.MONTH, monthOffset)
+            set(IcuCalendar.DAY_OF_MONTH, 1)
         }
     }
-    val year = monthCalendar.get(Calendar.YEAR)
-    val month = monthCalendar.get(Calendar.MONTH)
-    val daysInMonth = monthCalendar.getActualMaximum(Calendar.DAY_OF_MONTH)
-    val firstWeekdayOffset = if (jalaliCalendar) (monthCalendar.get(Calendar.DAY_OF_WEEK) - Calendar.SATURDAY + 7) % 7 else (monthCalendar.get(Calendar.DAY_OF_WEEK) - Calendar.SUNDAY + 7) % 7
+    val year = monthCalendar.get(IcuCalendar.YEAR)
+    val month = monthCalendar.get(IcuCalendar.MONTH)
+    val daysInMonth = monthCalendar.getActualMaximum(IcuCalendar.DAY_OF_MONTH)
+    val firstWeekdayOffset = if (jalaliCalendar) (monthCalendar.get(IcuCalendar.DAY_OF_WEEK) - IcuCalendar.SATURDAY + 7) % 7 else (monthCalendar.get(IcuCalendar.DAY_OF_WEEK) - IcuCalendar.SUNDAY + 7) % 7
     val monthLabel = remember(monthOffset, jalaliCalendar) {
         if (jalaliCalendar) IcuSimpleDateFormat("MMMM yyyy", Locale("fa", "IR")).format(monthCalendar.time)
         else SimpleDateFormat("MMMM yyyy", Locale("fa", "IR")).format(monthCalendar.time)
     }
     val selectedCalendar = remember(selectedMillis, jalaliCalendar) {
-        (if (jalaliCalendar) PersianCalendar() else java.util.GregorianCalendar()).apply { timeInMillis = selectedMillis }
+        (if (jalaliCalendar) PersianCalendar() else com.ibm.icu.util.GregorianCalendar()).apply { timeInMillis = selectedMillis }
     }
-    val selectedYear = selectedCalendar.get(Calendar.YEAR)
-    val selectedMonth = selectedCalendar.get(Calendar.MONTH)
-    val selectedDay = selectedCalendar.get(Calendar.DAY_OF_MONTH)
+    val selectedYear = selectedCalendar.get(IcuCalendar.YEAR)
+    val selectedMonth = selectedCalendar.get(IcuCalendar.MONTH)
+    val selectedDay = selectedCalendar.get(IcuCalendar.DAY_OF_MONTH)
     val dayActivities = activities.filter { activity ->
-        val date = (if (jalaliCalendar) PersianCalendar() else java.util.GregorianCalendar()).apply { timeInMillis = activity.occurredAt }
-        date.get(Calendar.YEAR) == selectedYear &&
-            date.get(Calendar.MONTH) == selectedMonth &&
-            date.get(Calendar.DAY_OF_MONTH) == selectedDay
+        val date = (if (jalaliCalendar) PersianCalendar() else com.ibm.icu.util.GregorianCalendar()).apply { timeInMillis = activity.occurredAt }
+        date.get(IcuCalendar.YEAR) == selectedYear &&
+            date.get(IcuCalendar.MONTH) == selectedMonth &&
+            date.get(IcuCalendar.DAY_OF_MONTH) == selectedDay
     }
     val slots = (List(firstWeekdayOffset) { 0 } + (1..daysInMonth)).chunked(7)
 
@@ -676,10 +677,10 @@ private fun JourneyScreen(items: List<CommitmentEntity>, activities: List<Activi
                         if (day == 0) {
                             Box(Modifier.weight(1f).height(42.dp))
                         } else {
-                            val dayCalendar = (monthCalendar.clone() as Calendar).apply { set(Calendar.DAY_OF_MONTH, day) }
+                            val dayCalendar = (monthCalendar.clone() as IcuCalendar).apply { set(IcuCalendar.DAY_OF_MONTH, day) }
                             val hasActivity = activities.any { activity ->
-                                val d = (if (jalaliCalendar) PersianCalendar() else java.util.GregorianCalendar()).apply { timeInMillis = activity.occurredAt }
-                                d.get(Calendar.YEAR) == year && d.get(Calendar.MONTH) == month && d.get(Calendar.DAY_OF_MONTH) == day
+                                val d = (if (jalaliCalendar) PersianCalendar() else com.ibm.icu.util.GregorianCalendar()).apply { timeInMillis = activity.occurredAt }
+                                d.get(IcuCalendar.YEAR) == year && d.get(IcuCalendar.MONTH) == month && d.get(IcuCalendar.DAY_OF_MONTH) == day
                             }
                             val selected = selectedYear == year && selectedMonth == month && selectedDay == day
                             Column(
