@@ -88,9 +88,16 @@ fun ZemmeApp(vm: ZemmeViewModel = hiltViewModel()) {
     val exportBackup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) scope.launch {
             runCatching {
-                val json = vm.createBackupJson()
+                val root = org.json.JSONObject(vm.createBackupJson())
+                val prefs = context.getSharedPreferences("zemme_preferences", android.content.Context.MODE_PRIVATE)
+                val settings = org.json.JSONObject()
+                    .put("reminders", prefs.getBoolean("reminders", true))
+                    .put("notifications", prefs.getBoolean("notifications", false))
+                    .put("jalali_calendar", prefs.getBoolean("jalali_calendar", true))
+                    .put("persian_digits", prefs.getBoolean("persian_digits", true))
+                root.put("settings", settings)
                 val output = context.contentResolver.openOutputStream(uri) ?: error("امکان ذخیره فایل وجود ندارد.")
-                output.bufferedWriter(Charsets.UTF_8).use { it.write(json) }
+                output.bufferedWriter(Charsets.UTF_8).use { it.write(root.toString(2)) }
             }.onSuccess { Toast.makeText(context, "نسخه پشتیبان ذخیره شد.", Toast.LENGTH_LONG).show() }
              .onFailure { Toast.makeText(context, it.message ?: "خطا در تهیه نسخه پشتیبان", Toast.LENGTH_LONG).show() }
         }
@@ -101,7 +108,19 @@ fun ZemmeApp(vm: ZemmeViewModel = hiltViewModel()) {
                 val json = context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
                     ?: error("امکان خواندن فایل وجود ندارد.")
                 vm.restoreBackupJson(json)
-            }.onSuccess { Toast.makeText(context, "اطلاعات پشتیبان بازیابی شد.", Toast.LENGTH_LONG).show() }
+                val root = org.json.JSONObject(json)
+                if (root.has("settings")) {
+                    val settings = root.getJSONObject("settings")
+                    val prefs = context.getSharedPreferences("zemme_preferences", android.content.Context.MODE_PRIVATE)
+                    prefs.edit()
+                        .putBoolean("reminders", settings.optBoolean("reminders", true))
+                        .putBoolean("notifications", settings.optBoolean("notifications", false))
+                        .putBoolean("jalali_calendar", settings.optBoolean("jalali_calendar", true))
+                        .putBoolean("persian_digits", settings.optBoolean("persian_digits", true))
+                        .apply()
+                    ReminderScheduler.sync(context, settings.optBoolean("reminders", true) && settings.optBoolean("notifications", false))
+                }
+            }.onSuccess { Toast.makeText(context, "اطلاعات و تنظیمات پشتیبان بازیابی شد. برای اعمال تنظیمات نمایشی، برنامه را دوباره باز کنید.", Toast.LENGTH_LONG).show() }
              .onFailure { Toast.makeText(context, it.message ?: "فایل پشتیبان معتبر نیست.", Toast.LENGTH_LONG).show() }
         }
     }
