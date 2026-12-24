@@ -35,6 +35,13 @@ jobs:
           unzip -q "$ARCHIVE" -d extracted
           test -f extracted/Zemme/settings.gradle.kts
           cp -a extracted/Zemme/. .
+          # AGP 9 new DSL is incompatible with the legacy Kotlin Android plugin.
+          # Keep the current KAPT-based project setup while temporarily using the old DSL.
+          if ! grep -q "^android.newDsl=" gradle.properties; then
+            echo "android.newDsl=false" >> gradle.properties
+          else
+            sed -i "s/^android.newDsl=.*/android.newDsl=false/" gradle.properties
+          fi
           # AGP 9.6.0 is not a stable published release yet; use stable AGP 9.5.0.
           sed -i 's/com.android.application") version "9.6.0"/com.android.application") version "9.5.0"/' build.gradle.kts
           # Pin Kotlin plugins to the published stable 2.4.21 line for this CI build.
