@@ -178,7 +178,7 @@ fun ZemmeApp(vm: ZemmeViewModel = hiltViewModel()) {
                         val item = all.firstOrNull { it.id == id }
                         if (item != null) {
                             val progress = FinancialProgress.from(item.amountToman, activities.filter { it.commitmentId == id && it.isPayment }.map { it.amountToman })
-                            ActivityEntryScreen(item, progress.remaining, onBack = { nav.popBackStack() }, onSave = { qty, amount, note, payment, breakdown -> vm.addActivity(id, qty, amount, note, payment, breakdown); nav.popBackStack() })
+                            ActivityEntryScreen(item, progress.remaining, (item.targetCount - activities.filter { it.commitmentId == id && !it.isPayment }.sumOf { it.quantity }).coerceAtLeast(0), onBack = { nav.popBackStack() }, onSave = { qty, amount, note, payment, breakdown -> vm.addActivity(id, qty, amount, note, payment, breakdown); nav.popBackStack() })
                         }
                     }
                     composable("history/{tab}", arguments = listOf(navArgument("tab") { type = NavType.StringType })) { backStack -> HistoryScreen(all, activities, initialTab = if (backStack.arguments?.getString("tab") == "archived") "بایگانی‌شده" else "تکمیل‌شده", onBack = { nav.popBackStack() }, onOpen = { nav.navigate("detail/${it.id}") }) }
@@ -608,34 +608,87 @@ private fun CommitmentDetailScreen(item: CommitmentEntity, records: List<Activit
 }
 
 @Composable
-private fun ActivityEntryScreen(item: CommitmentEntity, remainingBalance: Long, onBack: () -> Unit, onSave: (Int, Long, String, Boolean, String) -> Unit) {
+private fun ActivityEntryScreen(item: CommitmentEntity, remainingBalance: Long, remainingQuantity: Int, onBack: () -> Unit, onSave: (Int, Long, String, Boolean, String) -> Unit) {
     var qty by remember { mutableStateOf("") }
     var amount by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
-    var prayerFajr by remember { mutableStateOf("") }; var prayerDhuhr by remember { mutableStateOf("") }; var prayerAsr by remember { mutableStateOf("") }; var prayerMaghrib by remember { mutableStateOf("") }; var prayerIsha by remember { mutableStateOf("") }
-    val prayerTotal = listOf(prayerFajr, prayerDhuhr, prayerAsr, prayerMaghrib, prayerIsha).sumOf { it.toIntOrNullLocalized() ?: 0 }
-    val prayerBreakdown = "صبح:$prayerFajr|ظهر:$prayerDhuhr|عصر:$prayerAsr|مغرب:$prayerMaghrib|عشا:$prayerIsha"
+    var fajr by remember { mutableStateOf("") }
+    var dhuhr by remember { mutableStateOf("") }
+    var asr by remember { mutableStateOf("") }
+    var maghrib by remember { mutableStateOf("") }
+    var isha by remember { mutableStateOf("") }
+    val prayerTotal = listOf(fajr, dhuhr, asr, maghrib, isha).sumOf { it.toIntOrNullLocalized() ?: 0 }
+    val breakdown = "صبح:$fajr|ظهر:$dhuhr|عصر:$asr|مغرب:$maghrib|عشا:$isha"
     var payment by remember { mutableStateOf(item.amountToman > 0) }
+    val financial = item.amountToman > 0
+    val prayer = item.type == "نماز قضا"
+    val category = when (item.type) {
+        "نماز قضا" -> "نماز قضا"
+        "روزه قضا" -> "روزه قضا"
+        "خمس", "زکات", "نذر", "کفاره", "حق الناس" -> "تعهد مالی"
+        else -> "سایر تعهدات"
+    }
     Page {
         Header("ثبت فعالیت", onBack = onBack)
-        Panel { Text(item.title, color = LocalZemmePalette.current.text, fontWeight = FontWeight.Bold); Text(item.type, color = LocalZemmePalette.current.muted, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp)) }
-        if (item.amountToman > 0) {
+        Panel {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(item.title, color = LocalZemmePalette.current.text, fontWeight = FontWeight.Bold)
+                    Text(if (financial) "باقی‌مانده: ${formatToman(remainingBalance)} تومان" else "باقی‌مانده: ${formatPersianNumber(remainingQuantity)} ${item.unit}", color = LocalZemmePalette.current.muted, fontSize = 11.sp, modifier = Modifier.padding(top = 5.dp))
+                }
+                Text(category, color = LocalZemmePalette.current.green, fontSize = 11.sp, modifier = Modifier.background(LocalZemmePalette.current.softGreen, CircleShape).padding(horizontal = 10.dp, vertical = 6.dp))
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(vertical = 12.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            listOf("نماز قضا", "روزه قضا", "تعهد مالی", "سایر تعهدات").forEach { label ->
+                val selected = label == category
+                Surface(shape = CircleShape, color = if (selected) LocalZemmePalette.current.softGreen else LocalZemmePalette.current.surface, border = androidx.compose.foundation.BorderStroke(1.dp, if (selected) LocalZemmePalette.current.green else LocalZemmePalette.current.line)) {
+                    Text(label, color = if (selected) LocalZemmePalette.current.green else LocalZemmePalette.current.muted, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
+                }
+            }
+        }
+        Panel {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("امروز", color = LocalZemmePalette.current.text, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                Spacer(Modifier.weight(1f))
+                Text("تاریخ فعالیت", color = LocalZemmePalette.current.muted, fontSize = 12.sp)
+                Text("▦", color = LocalZemmePalette.current.green, fontSize = 18.sp, modifier = Modifier.padding(start = 8.dp))
+            }
+        }
+        if (financial) {
             Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(selected = payment, onClick = { payment = true }, label = { Text("ثبت پرداخت") })
                 FilterChip(selected = !payment, onClick = { payment = false }, label = { Text("ثبت فعالیت") })
             }
-            if (payment) Field("مبلغ پرداخت (تومان)", amount, { amount = it }, "مبلغ را وارد کنید", true)
-            else Field("تعداد / مقدار", qty, { qty = it }, "مقدار", true)
-        } else if (item.type == "نماز قضا") {
+            if (payment) {
+                Field("مبلغ پرداخت (تومان)", amount, { amount = it }, "مبلغ را وارد کنید", true)
+                Text("حداکثر مبلغ قابل ثبت: ${formatToman(remainingBalance)} تومان", color = LocalZemmePalette.current.muted, fontSize = 10.sp)
+            } else Field("تعداد / مقدار", qty, { qty = it }, "مقدار", true)
+        } else if (prayer) {
+            SectionTitle("تعداد نمازهای انجام‌شده")
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Column(Modifier.weight(1f)) { Field("صبح", prayerFajr, { prayerFajr = it }, "تعداد", true); Field("عصر", prayerAsr, { prayerAsr = it }, "تعداد", true); Field("عشا", prayerIsha, { prayerIsha = it }, "تعداد", true) }
-                Column(Modifier.weight(1f)) { Field("ظهر", prayerDhuhr, { prayerDhuhr = it }, "تعداد", true); Field("مغرب", prayerMaghrib, { prayerMaghrib = it }, "تعداد", true) }
+                Column(Modifier.weight(1f)) {
+                    Field("صبح", fajr, { fajr = it }, "تعداد", true)
+                    Field("عصر", asr, { asr = it }, "تعداد", true)
+                    Field("عشا", isha, { isha = it }, "تعداد", true)
+                }
+                Column(Modifier.weight(1f)) {
+                    Field("ظهر", dhuhr, { dhuhr = it }, "تعداد", true)
+                    Field("مغرب", maghrib, { maghrib = it }, "تعداد", true)
+                }
             }
-        } else Field("تعداد انجام‌شده", qty, { qty = it }, "تعداد", true)
-        Field("یادداشت (اختیاری)", note, { note = it }, "توضیحات فعالیت", singleLine = false)
-        Text("تاریخ فعالیت: امروز", color = LocalZemmePalette.current.muted, fontSize = 11.sp, modifier = Modifier.padding(vertical = 8.dp))
-        val validEntry = when { item.amountToman > 0 && payment -> (amount.toLongOrNullLocalized() ?: 0L) in 1..remainingBalance; item.type == "نماز قضا" -> prayerTotal > 0; else -> (qty.toIntOrNullLocalized() ?: 0) > 0 }
-        PrimaryButton("ثبت فعالیت", onClick = { onSave(if (item.type == "نماز قضا") prayerTotal else qty.toIntOrNullLocalized() ?: 0, amount.toLongOrNullLocalized() ?: 0L, note, payment && item.amountToman > 0, prayerBreakdown) }, enabled = validEntry)
+            Text("مجموع ثبت‌شده: ${formatPersianNumber(prayerTotal)} نماز", color = LocalZemmePalette.current.green, fontSize = 11.sp, modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp), textAlign = TextAlign.End)
+        } else Field(if (item.type == "روزه قضا") "تعداد روزه انجام‌شده" else "تعداد انجام‌شده", qty, { qty = it }, "تعداد", true)
+        Field("یادداشت (اختیاری)", note, { note = it.take(500) }, "توضیحات فعالیت (حداکثر ۵۰۰ حرف)", singleLine = false)
+        Text("${formatPersianNumber(note.length)} / ۵۰۰", color = LocalZemmePalette.current.muted, fontSize = 10.sp, modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp), textAlign = TextAlign.Start)
+        val entered = if (prayer) prayerTotal else qty.toIntOrNullLocalized() ?: 0
+        val valid = when {
+            financial && payment -> (amount.toLongOrNullLocalized() ?: 0L) in 1..remainingBalance
+            prayer -> prayerTotal > 0 && prayerTotal <= remainingQuantity
+            else -> entered > 0 && entered <= remainingQuantity
+        }
+        PrimaryButton("ثبت فعالیت", onClick = { onSave(entered, amount.toLongOrNullLocalized() ?: 0L, note, payment && financial, breakdown) }, enabled = valid)
+        Text("انصراف", Modifier.fillMaxWidth().clickable { onBack() }.padding(14.dp), textAlign = TextAlign.Center, color = LocalZemmePalette.current.muted)
     }
 }
 
