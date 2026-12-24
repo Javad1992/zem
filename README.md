@@ -42,6 +42,7 @@ The repository includes `.github/workflows/build.yml`. GitHub Actions will:
 2. Install Gradle 8.14.3.
 3. Run `testDebugUnitTest` and `assembleDebug`.
 4. Upload `app-debug.apk` as the workflow artifact named `zemme-debug-apk`.
+5. The CI debug APK uses a stable, test-only debug signing key so future CI builds can update it without changing signatures. This key is not suitable for Play Store or production releases.
 
 
 ### Publish from a phone
