@@ -358,13 +358,21 @@ private fun EmptyHomeScreen(onNew: () -> Unit) {
 private fun CommitmentsScreen(items: List<CommitmentEntity>, activities: List<ActivityEntity>, onNew: () -> Unit, onOpen: (CommitmentEntity) -> Unit, onHistory: () -> Unit) {
     var query by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf("همه") }
-    val visible = items.filter { it.title.contains(query, true) && (filter == "همه" || it.type == filter || (filter == "مالی" && it.type in ZemmeViewModel.financialTypes)) }
+    val visible = items.filter { item ->
+        val matchesType = when (filter) {
+            "همه" -> true
+            "مالی" -> item.amountToman > 0
+            "سایر" -> item.type !in listOf("نماز قضا", "روزه قضا") && item.amountToman == 0L
+            else -> item.type == filter
+        }
+        item.title.contains(query, true) && matchesType
+    }
     Page {
-        Header("تعهدات")
+        Header("تعهدات من")
         Text("${items.size} تعهد فعال", color = Muted, fontSize = 12.sp)
         OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(top = 12.dp), placeholder = { Text("جستجوی تعهد") }, singleLine = true, shape = RoundedCornerShape(12.dp))
         Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf("همه", "نماز قضا", "روزه قضا", "مالی").forEach { tag ->
+            listOf("همه", "نماز قضا", "روزه قضا", "مالی", "سایر").forEach { tag ->
                 FilterChip(selected = filter == tag, onClick = { filter = tag }, label = { Text(tag, fontSize = 10.sp) })
             }
         }
