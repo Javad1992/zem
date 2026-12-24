@@ -14,10 +14,10 @@ Zemme is an offline-first Persian (RTL) commitment tracker built with Kotlin and
 - Interactive Jalali/Gregorian month calendar in the journey screen, with activity details grouped by prayer, fasting and other obligations.
 - Persian/English digit display preference, persisted locally.
 - Optional daily local reminder notifications using WorkManager (requires enabling both reminder and notification switches; Android 13+ asks for notification permission).
-- Profile preferences saved locally.
-- JSON backup export and restore through Android's system file picker, with a restore confirmation.
+- Profile preferences saved locally, including a persistent light/dark appearance mode.
+- JSON backup export and restore through Android's system file picker, with a restore confirmation; backups include reminder, notification, calendar, digit-format, and appearance preferences.
 - Local Room database; no account, network permission, or backend.
-- Material 3 styling with warm cream background, deep green accents, rounded cards, and RTL layout.
+- Material 3 styling with warm cream/deep-green light appearance and a dark appearance, rounded cards, and RTL layout.
 
 ## Reference screenshots
 
@@ -56,10 +56,9 @@ You can also run the workflow manually from **Actions → Build Zemme APK → Ru
 
 ## Current limitations
 
-- The profile's theme appearance selector from the supplied reference is not implemented yet.
 - The calendar preference switches the Journey calendar; the planner's stored date keys and date selector remain Jalali.
-- Backup export/restore covers commitments, activities/payments and plans. Profile preferences are not included.
 - The supplied screens are portrait references. Responsive scrolling is implemented, but final screenshot comparison on a physical device remains outstanding.
+- The dark appearance is an explicit light/dark choice; it does not yet follow the Android system theme automatically.
 
 ## Currency and financial data
 
