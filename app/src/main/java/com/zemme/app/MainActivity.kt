@@ -811,8 +811,12 @@ private fun ProfileScreen(onExport: () -> Unit, onImport: () -> Unit, calendar: 
     val requestNotificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         notifications = granted
         preferences.edit().putBoolean("notifications", granted).apply()
+        if (!granted) {
+            reminders = false
+            preferences.edit().putBoolean("reminders", false).apply()
+            Toast.makeText(context, "برای فعال‌سازی یادآوری، اجازه اعلان‌ها را فعال کنید.", Toast.LENGTH_LONG).show()
+        }
         ReminderScheduler.sync(context, reminders && granted)
-        if (!granted) Toast.makeText(context, "برای دریافت یادآوری، اجازه اعلان‌ها را فعال کنید.", Toast.LENGTH_LONG).show()
     }
     var confirmRestore by remember { mutableStateOf(false) }
     if (confirmRestore) {
@@ -829,63 +833,119 @@ private fun ProfileScreen(onExport: () -> Unit, onImport: () -> Unit, calendar: 
             containerColor = LocalZemmePalette.current.surface
         )
     }
+
     Page {
         Header("پروفایل")
         Panel {
-            Text("حساب کاربری", color = LocalZemmePalette.current.text, fontWeight = FontWeight.Bold)
-            Text("اطلاعات شما فقط روی این دستگاه ذخیره می‌شود.", color = LocalZemmePalette.current.muted, fontSize = 11.sp, modifier = Modifier.padding(top = 5.dp))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("♙", color = LocalZemmePalette.current.green, fontSize = 34.sp, modifier = Modifier.padding(end = 14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("حساب کاربری", color = LocalZemmePalette.current.text, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    Text("تنظیمات ذمّه", color = LocalZemmePalette.current.muted, fontSize = 13.sp, modifier = Modifier.padding(top = 5.dp))
+                }
+            }
         }
-        SectionTitle("نمایش و پوسته")
-        Panel {
-            Text("حالت نمایش", color = LocalZemmePalette.current.text, fontWeight = FontWeight.Medium, fontSize = 13.sp)
-            Row(Modifier.fillMaxWidth().padding(top = 10.dp).background(LocalZemmePalette.current.background, RoundedCornerShape(14.dp)).padding(4.dp)) {
+
+        Panel(Modifier.padding(top = 14.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("‹", color = LocalZemmePalette.current.muted, fontSize = 24.sp)
+                Spacer(Modifier.weight(1f))
+                Text("◉", color = LocalZemmePalette.current.green, fontSize = 22.sp, modifier = Modifier.padding(start = 10.dp))
+                Text("نمایش و پوسته", color = LocalZemmePalette.current.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            }
+            Row(
+                Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 16.dp)
+                    .background(LocalZemmePalette.current.background, RoundedCornerShape(14.dp)).padding(4.dp)
+            ) {
                 listOf(false to "روشن", true to "تیره").forEach { (isDark, label) ->
-                    Box(Modifier.weight(1f).background(if (darkTheme == isDark) LocalZemmePalette.current.surface else Color.Transparent, RoundedCornerShape(11.dp)).clickable { onDarkThemeChange(isDark) }.padding(vertical = 11.dp), contentAlignment = Alignment.Center) {
+                    Box(
+                        Modifier.weight(1f)
+                            .background(if (darkTheme == isDark) LocalZemmePalette.current.surface else Color.Transparent, RoundedCornerShape(11.dp))
+                            .clickable { onDarkThemeChange(isDark) }.padding(vertical = 10.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
                         Text(label, color = if (darkTheme == isDark) LocalZemmePalette.current.text else LocalZemmePalette.current.muted, fontWeight = if (darkTheme == isDark) FontWeight.Bold else FontWeight.Normal)
                     }
                 }
             }
-        }
-        SectionTitle("تنظیمات و شخصی‌سازی")
-        Panel {
-            SettingSwitch("یادآوری‌ها", "یادآوری فعالیت‌های روزانه", reminders) { reminders = it; preferences.edit().putBoolean("reminders", it).apply(); ReminderScheduler.sync(context, it && notifications) }
             Divider(color = LocalZemmePalette.current.line)
-            SettingSwitch("تقویم شمسی", "نمایش تاریخ‌ها به تقویم شمسی", calendar, onChange = onCalendarChange)
-            Divider(color = LocalZemmePalette.current.line)
-            SettingSwitch("اعداد فارسی", "نمایش اعداد به فارسی", persianDigits, onChange = onPersianDigitsChange)
-            Divider(color = LocalZemmePalette.current.line)
-            SettingSwitch("اعلان‌ها", "فعال‌سازی اعلان‌های برنامه", notifications) {
-                if (it && Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            SettingSwitch("یادآوری‌ها", "یادآوری برنامه‌های فعال", reminders, "♧") { enabled ->
+                if (enabled && Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                     requestNotificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
                 } else {
-                    notifications = it
-                    preferences.edit().putBoolean("notifications", it).apply()
-                    ReminderScheduler.sync(context, reminders && it)
+                    reminders = enabled
+                    if (!enabled) notifications = false
+                    else notifications = true
+                    preferences.edit().putBoolean("reminders", enabled).putBoolean("notifications", enabled).apply()
+                    ReminderScheduler.sync(context, enabled)
                 }
             }
         }
-        SectionTitle("پشتیبان‌گیری")
-        Panel {
-            Text("پشتیبان‌گیری محلی", color = LocalZemmePalette.current.text, fontWeight = FontWeight.Medium)
-            Text("فایل پشتیبان شامل تعهدات، فعالیت‌ها، پرداخت‌ها، برنامه‌ها و تنظیمات نمایشی است. فایل را در فضای امن نگهداری کنید.", color = LocalZemmePalette.current.muted, fontSize = 11.sp, modifier = Modifier.padding(vertical = 8.dp))
-            PrimaryButton("تهیه نسخه پشتیبان", onClick = onExport)
-            OutlinedButton(onClick = { confirmRestore = true }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp), shape = RoundedCornerShape(12.dp)) { Text("بازیابی نسخه پشتیبان", color = LocalZemmePalette.current.green) }
-            Text("توجه: بازیابی، اطلاعات فعلی برنامه را با اطلاعات فایل جایگزین می‌کند.", color = LocalZemmePalette.current.muted, fontSize = 10.sp, modifier = Modifier.padding(top = 8.dp))
+
+        Panel(Modifier.padding(top = 14.dp)) {
+            Row(Modifier.fillMaxWidth().padding(bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("▦", color = LocalZemmePalette.current.green, fontSize = 22.sp, modifier = Modifier.padding(start = 10.dp))
+                Text("تقویم و نمایش اعداد", color = LocalZemmePalette.current.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            }
+            Divider(color = LocalZemmePalette.current.line)
+            SettingSwitch("تقویم شمسی", "", calendar, "▣", onCalendarChange)
+            Divider(color = LocalZemmePalette.current.line)
+            SettingSwitch("اعداد فارسی", "", persianDigits, "文", onPersianDigitsChange)
         }
-        SectionTitle("حریم خصوصی")
-        Panel {
-            Text("اطلاعات و تعهدات شما فقط روی همین دستگاه نگهداری می‌شود.", color = LocalZemmePalette.current.muted, fontSize = 11.sp, lineHeight = 19.sp)
+
+        Panel(Modifier.padding(top = 14.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("☁", color = LocalZemmePalette.current.green, fontSize = 22.sp, modifier = Modifier.padding(start = 10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("پشتیبان‌گیری", color = LocalZemmePalette.current.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    Text("هنوز پشتیبانی ثبت نشده", color = LocalZemmePalette.current.muted, fontSize = 12.sp, modifier = Modifier.padding(top = 5.dp))
+                }
+            }
+            PrimaryButton("ایجاد نسخه پشتیبان", onClick = onExport, modifier = Modifier.padding(top = 16.dp))
+            Divider(color = LocalZemmePalette.current.line, modifier = Modifier.padding(top = 18.dp, bottom = 8.dp))
+            Row(
+                Modifier.fillMaxWidth().clickable { confirmRestore = true }.padding(vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("‹", color = LocalZemmePalette.current.muted, fontSize = 24.sp)
+                Spacer(Modifier.weight(1f))
+                Text("↶", color = LocalZemmePalette.current.green, fontSize = 23.sp, modifier = Modifier.padding(start = 10.dp))
+                Text("بازیابی", color = LocalZemmePalette.current.text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            }
         }
-        SectionTitle("درباره برنامه")
-        Panel { Text("Zemme", color = LocalZemmePalette.current.text, fontWeight = FontWeight.Bold); Text("نسخه ۱.۱.۰", color = LocalZemmePalette.current.muted, fontSize = 11.sp, modifier = Modifier.padding(top = 5.dp)) }
+
+        Panel(Modifier.padding(top = 14.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("‹", color = LocalZemmePalette.current.muted, fontSize = 24.sp)
+                Spacer(Modifier.weight(1f))
+                Text("♢", color = LocalZemmePalette.current.green, fontSize = 22.sp, modifier = Modifier.padding(start = 10.dp))
+                Text("حریم خصوصی", color = LocalZemmePalette.current.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            }
+            Text("مدیریت اطلاعات و شیوه استفاده از داده‌های شما", color = LocalZemmePalette.current.muted, fontSize = 12.sp, lineHeight = 19.sp, modifier = Modifier.padding(top = 8.dp))
+            Divider(color = LocalZemmePalette.current.line, modifier = Modifier.padding(top = 16.dp, bottom = 12.dp))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("‹", color = LocalZemmePalette.current.muted, fontSize = 24.sp)
+                Spacer(Modifier.weight(1f))
+                Text("ⓘ", color = LocalZemmePalette.current.green, fontSize = 22.sp, modifier = Modifier.padding(start = 10.dp))
+                Column {
+                    Text("درباره ذمّه", color = LocalZemmePalette.current.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    Text("ذمّه · نسخه ۱.۱.۰", color = LocalZemmePalette.current.muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+                }
+            }
+        }
     }
 }
 
 @Composable
-private fun SettingSwitch(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) { Text(title, color = LocalZemmePalette.current.text, fontSize = 13.sp); Text(subtitle, color = LocalZemmePalette.current.muted, fontSize = 10.sp) }
+private fun SettingSwitch(title: String, subtitle: String, checked: Boolean, icon: String = "", onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
         Switch(checked = checked, onCheckedChange = onChange, colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = LocalZemmePalette.current.green))
+        Spacer(Modifier.weight(1f))
+        Column(horizontalAlignment = Alignment.End) {
+            Text(title, color = LocalZemmePalette.current.text, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+            if (subtitle.isNotBlank()) Text(subtitle, color = LocalZemmePalette.current.muted, fontSize = 11.sp, modifier = Modifier.padding(top = 3.dp))
+        }
+        if (icon.isNotBlank()) Text(icon, color = LocalZemmePalette.current.muted, fontSize = 21.sp, modifier = Modifier.padding(start = 10.dp))
     }
 }
 
