@@ -863,8 +863,10 @@ private fun jalaliDateKey(dayOffset: Int): String {
 }
 
 @Composable
-private fun formatPersianDateKey(key: String): String =
-    key.split("/").mapNotNull { it.toIntOrNullLocalized() }.joinToString("/") { NumberFormat.getNumberInstance(if (LocalPersianDigits.current) Locale("fa", "IR") else Locale.US).format(it) }
+private fun formatPersianDateKey(key: String): String {
+    val locale = if (LocalPersianDigits.current) Locale("fa", "IR") else Locale.US
+    return key.split("/").mapNotNull { it.toIntOrNullLocalized() }.joinToString("/") { NumberFormat.getNumberInstance(locale).format(it) }
+}
 
 @Composable
 private fun formatToman(value: Long): String = NumberFormat.getNumberInstance(if (LocalPersianDigits.current) Locale("fa", "IR") else Locale.US).format(value)
