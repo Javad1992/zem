@@ -508,33 +508,84 @@ private fun PlannerScreen(plans: List<PlanEntity>, onAdd: (String, String, Strin
     var time by remember { mutableStateOf("08:00") }
     var selectedDay by remember { mutableIntStateOf(0) }
     val selectedDateKey = jalaliDateKey(selectedDay)
+    val selectedPlans = plans.filter { it.dateKey == selectedDateKey }.sortedBy { it.timeLabel }
+    val activePlans = plans.filter { !it.completed }.sortedWith(compareBy<PlanEntity> { it.dateKey }.thenBy { it.timeLabel })
     Page {
         Header("برنامه‌ریزی")
         SectionTitle("برنامه‌های فعال")
-        if (plans.isEmpty()) Panel { Text("برنامه‌ای ثبت نشده است.", color = Muted, fontSize = 12.sp) }
-        plans.forEach { plan ->
-            Panel(Modifier.padding(bottom = 8.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = plan.completed, onCheckedChange = { onToggle(plan.id, it) }, colors = CheckboxDefaults.colors(checkedColor = Green))
-                    Column(Modifier.weight(1f)) { Text(plan.title, color = TextDark, fontWeight = FontWeight.Medium); Text("${plan.dateKey}  •  ${plan.timeLabel}", color = Muted, fontSize = 11.sp) }
-                    Text(if (plan.completed) "انجام شد" else "فعال", color = Green, fontSize = 10.sp)
+        if (activePlans.isEmpty()) {
+            Panel { Text("برنامه فعالی ثبت نشده است.", color = Muted, fontSize = 12.sp) }
+        } else {
+            activePlans.take(5).forEach { plan ->
+                Panel(Modifier.padding(bottom = 8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(plan.timeLabel, color = Green, fontSize = 12.sp)
+                        Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+                            Text(plan.title, color = TextDark, fontWeight = FontWeight.Medium)
+                            Text(formatPersianDateKey(plan.dateKey), color = Muted, fontSize = 10.sp)
+                        }
+                        Checkbox(checked = plan.completed, onCheckedChange = { onToggle(plan.id, it) }, colors = CheckboxDefaults.colors(checkedColor = Green))
+                    }
+                }
+            }
+        }
+        SectionTitle("برنامه امروز")
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            (0..6).forEach { offset ->
+                val date = jalaliDateKey(offset)
+                val dateParts = date.split("/")
+                val dayNumber = dateParts.lastOrNull()?.toIntOrNull() ?: 0
+                val selected = selectedDay == offset
+                Column(
+                    Modifier.weight(1f).background(if (selected) Green else Color.White, RoundedCornerShape(12.dp))
+                        .clickable { selectedDay = offset }.padding(vertical = 10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(if (offset == 0) "امروز" else weekdayLabel(offset), color = if (selected) Color.White else Muted, fontSize = 9.sp)
+                    Text(formatPersianNumber(dayNumber), color = if (selected) Color.White else TextDark, fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.padding(top = 5.dp))
+                }
+            }
+        }
+        if (selectedPlans.isEmpty()) {
+            EmptyState("برای این روز برنامه‌ای ثبت نشده است.", "می‌توانید برای این روز یک برنامه جدید اضافه کنید.")
+        } else {
+            selectedPlans.forEach { plan ->
+                Panel(Modifier.padding(top = 8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = plan.completed, onCheckedChange = { onToggle(plan.id, it) }, colors = CheckboxDefaults.colors(checkedColor = Green))
+                        Column(Modifier.weight(1f)) {
+                            Text(plan.title, color = TextDark, fontWeight = FontWeight.Medium)
+                            Text(plan.timeLabel, color = Muted, fontSize = 11.sp)
+                        }
+                        Text(if (plan.completed) "انجام شد" else "در انتظار", color = if (plan.completed) Green else Muted, fontSize = 10.sp)
+                    }
                 }
             }
         }
         SectionTitle("افزودن برنامه")
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(selected = selectedDay == 0, onClick = { selectedDay = 0 }, label = { Text("امروز") })
-            FilterChip(selected = selectedDay == 1, onClick = { selectedDay = 1 }, label = { Text("فردا") })
-        }
         Field("عنوان برنامه", title, { title = it }, "مثلاً نماز صبح")
         Field("زمان", time, { time = it }, "08:00")
-        PrimaryButton("افزودن به برنامه", onClick = { onAdd(title, selectedDateKey, time); title = "" }, enabled = title.isNotBlank())
-        SectionTitle("برنامه هفتگی")
+        val validTime = time.normalizedNumericInput().matches(Regex("([01]?\\d|2[0-3]):[0-5]\\d"))
+        PrimaryButton("افزودن به برنامه", onClick = { onAdd(title, selectedDateKey, time.normalizedNumericInput()); title = "" }, enabled = title.isNotBlank() && validTime)
+        SectionTitle("برنامه‌های هفتگی")
         Panel {
-            Text("برنامه‌ها بر اساس تاریخ انتخاب‌شده ذخیره می‌شوند.", color = TextDark, fontWeight = FontWeight.Medium)
-            Text("تاریخ انتخابی: ${formatPersianDateKey(selectedDateKey)}", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp))
+            Text("برنامه‌های ثبت‌شده در هفت روز آینده", color = TextDark, fontWeight = FontWeight.Medium)
+            (0..6).forEach { offset ->
+                val key = jalaliDateKey(offset)
+                val count = plans.count { it.dateKey == key }
+                Row(Modifier.fillMaxWidth().padding(top = 9.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(if (offset == 0) "امروز" else weekdayLabel(offset), color = Muted, fontSize = 11.sp)
+                    Text(formatPersianNumber(count) + " برنامه", color = TextDark, fontSize = 11.sp)
+                }
+            }
         }
     }
+}
+
+private fun weekdayLabel(dayOffset: Int): String {
+    val calendar = PersianCalendar()
+    calendar.add(Calendar.DAY_OF_MONTH, dayOffset)
+    return listOf("یکشنبه", "دوشنبه", "سه‌شنبه", "چهارشنبه", "پنجشنبه", "جمعه", "شنبه")[calendar.get(Calendar.DAY_OF_WEEK) - 1]
 }
 
 @Composable
