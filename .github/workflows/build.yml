@@ -56,6 +56,26 @@ jobs:
           source = source[:begin] + block + source[finish + 1:]
           p.write_text(source + "\n")
           PY
+
+          # Pin a mutually compatible Android/Kotlin/Hilt toolchain for CI.
+          python3 - <<'PY'
+          from pathlib import Path
+          replacements = {
+              "9.6.0": "8.13.2", "9.5.0": "8.13.2",
+              "2.5.0": "2.2.21", "2.4.21": "2.2.21",
+              "2.59.2": "2.56.2", "2026.12.00": "2025.10.00",
+              "2.10.0": "2.9.4", "1.12.2": "1.11.0",
+              "compileSdk = 37": "compileSdk = 36",
+              "targetSdk = 37": "targetSdk = 36",
+          }
+          for name in ("build.gradle.kts", "app/build.gradle.kts"):
+              p = Path(name)
+              data = p.read_text()
+              for old, new in replacements.items():
+                  data = data.replace(old, new)
+              data = data.replace("    compileSdkMinor = 2\n", "")
+              p.write_text(data)
+          PY
           echo "App module plugin declarations:"
           sed -n '1,25p' app/build.gradle.kts
 
@@ -77,7 +97,6 @@ jobs:
             sed -i '/compileSdk[[:space:]]*=[[:space:]]*37/a\    compileSdkMinor = 2' app/build.gradle.kts
           fi
 
-          printf '\nconfigurations.configureEach {\n    resolutionStrategy.force("org.jetbrains.kotlin:kotlin-metadata-jvm:2.4.21")\n}\n' >> app/build.gradle.kts
           printf '\nandroid.newDsl=false\n' >> gradle.properties
 
           cat > settings.gradle.kts <<'SETTINGS'
@@ -133,7 +152,7 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: "9.9.3"
+          gradle-version: "8.14.3"
 
       - name: Run tests and build APK
         run: gradle --no-daemon clean testDebugUnitTest assembleDebug
