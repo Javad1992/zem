@@ -392,28 +392,111 @@ private fun EmptyHomeScreen(onNew: () -> Unit) {
 private fun CommitmentsScreen(items: List<CommitmentEntity>, activities: List<ActivityEntity>, onNew: () -> Unit, onOpen: (CommitmentEntity) -> Unit, onHistory: () -> Unit) {
     var query by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf("همه") }
+    var newestFirst by remember { mutableStateOf(true) }
+    var sortExpanded by remember { mutableStateOf(false) }
     val visible = items.filter { item ->
         val matchesType = when (filter) {
             "همه" -> true
+            "نماز و روزه" -> item.type in listOf("نماز قضا", "روزه قضا")
             "مالی" -> item.amountToman > 0
             "سایر" -> item.type !in listOf("نماز قضا", "روزه قضا") && item.amountToman == 0L
-            else -> item.type == filter
+            else -> true
         }
-        item.title.contains(query, true) && matchesType
-    }
+        item.title.contains(query.trim(), true) && matchesType
+    }.sortedWith(if (newestFirst) compareByDescending<CommitmentEntity> { it.createdAt } else compareBy { it.createdAt })
+
     Page {
-        Header("تعهدات من")
-        Text("${items.size} تعهد فعال", color = LocalZemmePalette.current.muted, fontSize = 12.sp)
-        OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(top = 12.dp), placeholder = { Text("جستجوی تعهد") }, singleLine = true, shape = RoundedCornerShape(12.dp))
-        Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf("همه", "نماز قضا", "روزه قضا", "مالی", "سایر").forEach { tag ->
-                FilterChip(selected = filter == tag, onClick = { filter = tag }, label = { Text(tag, fontSize = 10.sp) })
+        Row(Modifier.fillMaxWidth().padding(bottom = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("+", Modifier.clickable { onNew() }.padding(6.dp), color = LocalZemmePalette.current.green, fontSize = 26.sp)
+            Text("تعهدات من", color = LocalZemmePalette.current.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        }
+        Text("${formatPersianNumber(items.size)} تعهد باز", color = LocalZemmePalette.current.text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+        Text("فقط تعهدات فعال در این فهرست نمایش داده می‌شوند", color = LocalZemmePalette.current.muted, fontSize = 12.sp, modifier = Modifier.padding(top = 5.dp, bottom = 14.dp))
+        OutlinedTextField(
+            value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth(),
+            placeholder = { Text("جستجوی تعهد", color = LocalZemmePalette.current.muted) },
+            leadingIcon = { Text("⌕", fontSize = 22.sp, color = LocalZemmePalette.current.muted) },
+            singleLine = true, shape = RoundedCornerShape(14.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = LocalZemmePalette.current.green,
+                unfocusedBorderColor = LocalZemmePalette.current.line,
+                focusedContainerColor = LocalZemmePalette.current.surface,
+                unfocusedContainerColor = LocalZemmePalette.current.surface
+            )
+        )
+        Row(
+            Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 12.dp)
+                .background(LocalZemmePalette.current.softGreen, RoundedCornerShape(14.dp)).padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            listOf("همه", "نماز و روزه", "مالی", "سایر").forEach { tag ->
+                Box(
+                    Modifier.weight(1f)
+                        .background(if (filter == tag) LocalZemmePalette.current.surface else Color.Transparent, RoundedCornerShape(11.dp))
+                        .clickable { filter = tag }.padding(vertical = 11.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(tag, fontSize = 10.sp, color = if (filter == tag) LocalZemmePalette.current.text else LocalZemmePalette.current.muted, fontWeight = if (filter == tag) FontWeight.Bold else FontWeight.Normal)
+                }
             }
         }
-        if (visible.isEmpty()) EmptyState("تعهدی برای نمایش وجود ندارد", "برای شروع، تعهد جدید خود را ثبت کنید.", "تعهد جدید", onNew)
-        else visible.forEach { item -> CommitmentCard(item, activities.filter { it.commitmentId == item.id }, onClick = { onOpen(item) }, status = if (item.archived) "بایگانی‌شده" else "تکمیل‌شده") }
-        Spacer(Modifier.height(12.dp)); PrimaryButton("ثبت تعهد جدید", onNew)
-        Text("تاریخچه تعهدات  ›", Modifier.fillMaxWidth().clickable { onHistory() }.padding(vertical = 18.dp), color = LocalZemmePalette.current.green, textAlign = TextAlign.Center)
+        Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+            Box {
+                OutlinedButton(onClick = { sortExpanded = true }, shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(horizontal = 14.dp, vertical = 7.dp)) {
+                    Text(if (newestFirst) "جدیدترین" else "قدیمی‌ترین", color = LocalZemmePalette.current.text, fontSize = 12.sp)
+                    Text("⌄", color = LocalZemmePalette.current.muted, modifier = Modifier.padding(start = 8.dp))
+                }
+                DropdownMenu(expanded = sortExpanded, onDismissRequest = { sortExpanded = false }) {
+                    DropdownMenuItem(text = { Text("جدیدترین") }, onClick = { newestFirst = true; sortExpanded = false })
+                    DropdownMenuItem(text = { Text("قدیمی‌ترین") }, onClick = { newestFirst = false; sortExpanded = false })
+                }
+            }
+            Text("مرتب‌سازی", color = LocalZemmePalette.current.muted, fontSize = 12.sp)
+        }
+        if (visible.isEmpty()) {
+            EmptyState("تعهدی برای نمایش وجود ندارد", "برای شروع، تعهد جدید خود را ثبت کنید.", "تعهد جدید", onNew)
+        } else {
+            visible.forEach { item ->
+                val records = activities.filter { it.commitmentId == item.id }
+                val financial = FinancialProgress.from(item.amountToman, records.filter { it.isPayment }.map { it.amountToman })
+                val done = records.filter { !it.isPayment }.sumOf { it.quantity }
+                Column(
+                    Modifier.fillMaxWidth().clickable { onOpen(item) }.padding(vertical = 15.dp)
+                ) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("›", color = LocalZemmePalette.current.muted, fontSize = 22.sp, modifier = Modifier.padding(end = 14.dp))
+                        Column(Modifier.weight(1f)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                                Text(item.title, color = LocalZemmePalette.current.text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                Text("فعال", color = LocalZemmePalette.current.green, fontSize = 10.sp)
+                            }
+                            Text(
+                                when {
+                                    item.amountToman > 0 -> "باقی ${formatToman(financial.remaining)} تومان"
+                                    item.targetCount > 0 -> "${formatPersianNumber(done)} انجام، ${formatPersianNumber((item.targetCount - done).coerceAtLeast(0))} باقی"
+                                    else -> "بدون هدف مقداری"
+                                },
+                                color = LocalZemmePalette.current.muted, fontSize = 12.sp, modifier = Modifier.padding(top = 5.dp)
+                            )
+                        }
+                        Text(item.type, color = LocalZemmePalette.current.muted, fontSize = 11.sp)
+                    }
+                    if (item.amountToman > 0) {
+                        LinearProgressIndicator(progress = { financial.fractionPaid }, modifier = Modifier.fillMaxWidth().padding(start = 35.dp, top = 9.dp), color = LocalZemmePalette.current.green, trackColor = LocalZemmePalette.current.line)
+                    } else if (item.targetCount > 0) {
+                        LinearProgressIndicator(progress = { (done.toFloat() / item.targetCount).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().padding(start = 35.dp, top = 9.dp), color = LocalZemmePalette.current.green, trackColor = LocalZemmePalette.current.line)
+                    }
+                }
+                Divider(color = LocalZemmePalette.current.line)
+            }
+        }
+        OutlinedButton(onClick = onHistory, modifier = Modifier.fillMaxWidth().padding(top = 14.dp), shape = RoundedCornerShape(13.dp)) {
+            Text("تاریخچه تعهدات تکمیل‌شده  ›", color = LocalZemmePalette.current.text)
+        }
+        OutlinedButton(onClick = onHistory, modifier = Modifier.fillMaxWidth().padding(top = 8.dp), shape = RoundedCornerShape(13.dp)) {
+            Text("تعهدات بایگانی‌شده  ›", color = LocalZemmePalette.current.text)
+        }
+        PrimaryButton("تعهد جدید", onNew, Modifier.padding(top = 12.dp, bottom = 8.dp))
     }
 }
 
