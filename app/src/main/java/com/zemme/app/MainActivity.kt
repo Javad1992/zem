@@ -126,11 +126,9 @@ fun ZemmeApp(vm: ZemmeViewModel = hiltViewModel()) {
             Scaffold(
                 containerColor = Cream,
                 bottomBar = {
-                    if (!route.startsWith("new") && !route.startsWith("detail") && !route.startsWith("activity")) {
-                        BottomNavigation(selectedTab) { tab ->
-                            val destination = when (tab) { "home" -> "home"; "commitments" -> "commitments"; "planner" -> "planner"; "journey" -> "journey"; else -> "profile" }
-                            nav.navigate(destination) { launchSingleTop = true; popUpTo("home") { saveState = true }; restoreState = true }
-                        }
+                    BottomNavigation(selectedTab) { tab ->
+                        val destination = when (tab) { "home" -> "home"; "commitments" -> "commitments"; "planner" -> "planner"; "journey" -> "journey"; else -> "profile" }
+                        nav.navigate(destination) { launchSingleTop = true; popUpTo("home") { saveState = true }; restoreState = true }
                     }
                 }
             ) { padding ->
