@@ -1,15 +1,19 @@
 name: Build Zemme APK
 
-"on":
+on:
   push:
     paths:
       - "Zemme-Android-Source.zip"
       - "Zemme-Android-Source(1).zip"
       - ".github/workflows/build.yml"
+      - "app/**"
+      - "gradle/**"
+      - "*.gradle.kts"
+      - "gradle.properties"
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -19,7 +23,10 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Extract and prepare project
+      # One-time migration: extract the supplied source archive and put the
+      # compatible Android/Gradle configuration into the actual project files.
+      - name: Bootstrap project source (one time)
+        if: ${{ !hashFiles('settings.gradle.kts') }}
         shell: bash
         run: |
           set -euo pipefail
@@ -35,92 +42,62 @@ jobs:
           test -f extracted/Zemme/settings.gradle.kts
           cp -a extracted/Zemme/. .
 
-          # Normalize plugin order without regex escaping in the workflow shell.
           python3 - <<'PY'
           from pathlib import Path
+          import re
+
+          # Root plugin versions: compatible AGP/Kotlin/Hilt toolchain.
+          p = Path("build.gradle.kts")
+          s = p.read_text()
+          for old, new in {
+              "9.6.0": "8.13.2", "9.5.0": "8.13.2",
+              "2.5.0": "2.2.21", "2.4.21": "2.2.21",
+              "2.59.2": "2.56.2",
+          }.items():
+              s = s.replace(old, new)
+          p.write_text(s)
+
+          # App plugins, Android SDK levels, Compose and library versions.
           p = Path("app/build.gradle.kts")
-          lines = p.read_text().splitlines()
-          lines = [line for line in lines if 'apply(plugin = "com.google.dagger.hilt.android")' not in line]
-          source = "\n".join(lines)
-          begin = source.find("plugins {")
-          finish = source.find("}", begin)
-          if begin < 0 or finish < 0:
-              raise SystemExit("Could not locate app plugins block")
-          block = """plugins {
+          s = p.read_text()
+          start, end = s.find("plugins {"), s.find("}", s.find("plugins {"))
+          if start < 0 or end < 0:
+              raise SystemExit("Missing app plugins block")
+          plugin_block = '''plugins {
               id("com.android.application")
               id("com.google.dagger.hilt.android")
               id("org.jetbrains.kotlin.android")
               id("org.jetbrains.kotlin.plugin.compose")
               id("org.jetbrains.kotlin.kapt")
-          }"""
-          source = source[:begin] + block + source[finish + 1:]
-          p.write_text(source + "\n")
-          PY
-
-          # Pin a mutually compatible Android/Kotlin/Hilt toolchain for CI.
-          python3 - <<'PY'
-          from pathlib import Path
-          replacements = {
-              "9.6.0": "8.13.2", "9.5.0": "8.13.2",
-              "2.5.0": "2.2.21", "2.4.21": "2.2.21",
-              "2.59.2": "2.56.2", "2026.12.00": "2025.10.00",
-              "2.10.0": "2.9.4", "1.12.2": "1.11.0",
+          }'''
+          s = s[:start] + plugin_block + s[end + 1:]
+          for old, new in {
+              "2.59.2": "2.56.2",
+              "2026.12.00": "2025.10.00",
+              "2.10.0": "2.9.4",
+              "1.12.2": "1.11.0",
               "compileSdk = 37": "compileSdk = 36",
               "targetSdk = 37": "targetSdk = 36",
-          }
-          for name in ("build.gradle.kts", "app/build.gradle.kts"):
-              p = Path(name)
-              data = p.read_text()
-              for old, new in replacements.items():
-                  data = data.replace(old, new)
-              data = data.replace("    compileSdkMinor = 2\n", "")
-              p.write_text(data)
-          PY
-          # Provide the ICU4J Persian calendar API used by the Journey screen.
-          python3 - <<'PY'
-          from pathlib import Path
-          main = Path("app/src/main/java/com/zemme/app/MainActivity.kt")
-          source = main.read_text()
-          source = source.replace("import android.icu.util.PersianCalendar", "import com.ibm.icu.util.PersianCalendar")
-          source = source.replace("import java.util.PersianCalendar", "import com.ibm.icu.util.PersianCalendar")
-          main.write_text(source)
-
-          gradle = Path("app/build.gradle.kts")
-          data = gradle.read_text()
-          if "com.ibm.icu:icu4j" not in data:
-              pos = data.find("dependencies {")
+          }.items():
+              s = s.replace(old, new)
+          s = s.replace("    compileSdkMinor = 2\\n", "")
+          if "com.ibm.icu:icu4j" not in s:
+              pos = s.find("dependencies {")
               if pos < 0:
-                  raise SystemExit("Could not locate dependencies block in app/build.gradle.kts")
+                  raise SystemExit("Missing dependencies block")
               pos += len("dependencies {")
-              data = data[:pos] + chr(10) + '    implementation("com.ibm.icu:icu4j:77.1")' + chr(10) + data[pos:]
-          gradle.write_text(data)
-          PY
+              s = s[:pos] + chr(10) + '    implementation("com.ibm.icu:icu4j:77.1")' + chr(10) + s[pos:]
+          p.write_text(s)
 
-          echo "App module plugin declarations:"
-          sed -n '1,25p' app/build.gradle.kts
+          # ICU4J supplies the PersianCalendar class on all supported Android versions.
+          p = Path("app/src/main/java/com/zemme/app/MainActivity.kt")
+          s = p.read_text()
+          s = s.replace("import android.icu.util.PersianCalendar", "import com.ibm.icu.util.PersianCalendar")
+          s = s.replace("import java.util.PersianCalendar", "import com.ibm.icu.util.PersianCalendar")
+          p.write_text(s)
 
-          echo "---- app/build.gradle.kts ----"
-          cat app/build.gradle.kts
-          echo "---- Hilt references ----"
-          grep -RInE "Hilt|Inject|hiltViewModel|EntryPoint|ViewModelProvider|by viewModels" app/src/main || true
-          echo "---- application and activity ----"
-          sed -n '1,180p' app/src/main/java/com/zemme/app/ZemmeApplication.kt 2>/dev/null || true
-          sed -n '1,180p' app/src/main/java/com/zemme/app/MainActivity.kt
-          echo "---- DI module ----"
-          find app/src/main -iname '*Module*' -o -iname '*Factory*' | while read f; do echo "### $f"; cat "$f"; done
-
-          # Use stable plugin versions for the CI build.
-          sed -i 's/com.android.application") version "9.6.0"/com.android.application") version "9.5.0"/' build.gradle.kts
-          sed -i 's/version "2.5.0"/version "2.4.21"/g' build.gradle.kts
-
-          if grep -qE 'compileSdk[[:space:]]*=[[:space:]]*37([[:space:]]|$)' app/build.gradle.kts; then
-            sed -i '/compileSdk[[:space:]]*=[[:space:]]*37/a\    compileSdkMinor = 2' app/build.gradle.kts
-          fi
-
-          printf '\nandroid.newDsl=false\n' >> gradle.properties
-
-          cat > settings.gradle.kts <<'SETTINGS'
-          pluginManagement {
+          # Keep plugin resolution and the Gradle version in the project itself.
+          Path("settings.gradle.kts").write_text('''pluginManagement {
               resolutionStrategy {
                   eachPlugin {
                       when (requested.id.id) {
@@ -149,7 +126,26 @@ jobs:
           }
           rootProject.name = "Zemme"
           include(":app")
-          SETTINGS
+          ''')
+          gp = Path("gradle.properties")
+          props = gp.read_text() if gp.exists() else ""
+          if "android.newDsl=false" not in props:
+              gp.write_text(props.rstrip() + "\\nandroid.newDsl=false\\n")
+          wrapper = Path("gradle/wrapper/gradle-wrapper.properties")
+          if wrapper.exists():
+              s = wrapper.read_text()
+              s = re.sub(r"distributionUrl=.*", "distributionUrl=https\\://services.gradle.org/distributions/gradle-8.14.3-bin.zip", s)
+              wrapper.write_text(s)
+          PY
+
+          # Persist the actual Gradle and Kotlin project files in the repository.
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A -- ':!extracted'
+          if ! git diff --cached --quiet; then
+            git commit -m "Add extracted Android project with fixed build configuration"
+            git push
+          fi
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -161,21 +157,27 @@ jobs:
         uses: android-actions/setup-android@v4
 
       - name: Install Android SDK
-        shell: bash
-        run: |
-          set -euo pipefail
-          sdkmanager --install "platforms;android-36" "build-tools;36.0.0"
-
+        run: sdkmanager --install "platforms;android-36" "build-tools;36.0.0"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.14.3"
 
-      - name: Run tests and build APK
+      - name: Verify APK build
         run: gradle --no-daemon clean testDebugUnitTest assembleDebug
 
-      - name: Upload APK
+      - name: Verify APK package and signature
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$APK"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK" | head -20
+          unzip -t "$APK" | tail -2
+
+      - name: Upload installable APK
         uses: actions/upload-artifact@v4
         with:
           name: zemme-debug-apk
