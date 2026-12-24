@@ -35,6 +35,8 @@ jobs:
           unzip -q "$ARCHIVE" -d extracted
           test -f extracted/Zemme/settings.gradle.kts
           cp -a extracted/Zemme/. .
+          # AGP 9.6.0 is not a stable published release yet; use stable AGP 9.5.0.
+          sed -i 's/com.android.application") version "9.6.0"/com.android.application") version "9.5.0"/' build.gradle.kts
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
