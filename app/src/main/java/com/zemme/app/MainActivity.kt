@@ -659,75 +659,121 @@ private fun PlannerScreen(plans: List<PlanEntity>, onAdd: (String, String, Strin
     var title by remember { mutableStateOf("") }
     var time by remember { mutableStateOf("08:00") }
     var selectedDay by remember { mutableIntStateOf(0) }
-    val selectedDateKey = jalaliDateKey(selectedDay)
+    val weekKeys = (0..6).map { jalaliDateKey(it) }
+    val selectedDateKey = weekKeys[selectedDay]
     val selectedPlans = plans.filter { it.dateKey == selectedDateKey }.sortedBy { it.timeLabel }
-    val activePlans = plans.filter { !it.completed }.sortedWith(compareBy<PlanEntity> { it.dateKey }.thenBy { it.timeLabel })
+    val activePlans = plans.filter { !it.completed }
+    val groupedActive = activePlans.groupBy { it.title }.entries.sortedBy { entry ->
+        entry.value.minOfOrNull { it.dateKey + it.timeLabel }.orEmpty()
+    }
+
     Page {
         Header("برنامه‌ریزی")
         SectionTitle("برنامه‌های فعال")
-        if (activePlans.isEmpty()) {
+        if (groupedActive.isEmpty()) {
             Panel { Text("برنامه فعالی ثبت نشده است.", color = LocalZemmePalette.current.muted, fontSize = 12.sp) }
         } else {
-            activePlans.take(5).forEach { plan ->
-                Panel(Modifier.padding(bottom = 8.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(plan.timeLabel, color = LocalZemmePalette.current.green, fontSize = 12.sp)
-                        Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
-                            Text(plan.title, color = LocalZemmePalette.current.text, fontWeight = FontWeight.Medium)
-                            Text(formatPersianDateKey(plan.dateKey), color = LocalZemmePalette.current.muted, fontSize = 10.sp)
+            groupedActive.forEach { (planTitle, occurrences) ->
+                val first = occurrences.minByOrNull { it.dateKey + it.timeLabel }
+                val schedule = occurrences.sortedWith(compareBy<PlanEntity> { it.dateKey }.thenBy { it.timeLabel })
+                    .joinToString("، ") { "${formatPersianDateKey(it.dateKey)} · ${it.timeLabel}" }
+                Panel(Modifier.padding(bottom = 10.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("فعال", color = LocalZemmePalette.current.green, fontSize = 11.sp, fontWeight = FontWeight.Medium,
+                            modifier = Modifier.background(LocalZemmePalette.current.softGreen, CircleShape).padding(horizontal = 12.dp, vertical = 6.dp))
+                        Spacer(Modifier.weight(1f))
+                        Text(planTitle, color = LocalZemmePalette.current.text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Text(schedule.ifBlank { first?.timeLabel.orEmpty() }, color = LocalZemmePalette.current.muted, fontSize = 12.sp,
+                        lineHeight = 21.sp, textAlign = TextAlign.End, modifier = Modifier.fillMaxWidth().padding(top = 12.dp))
+                    Divider(color = LocalZemmePalette.current.line, modifier = Modifier.padding(top = 14.dp, bottom = 8.dp))
+                    occurrences.sortedBy { it.timeLabel }.forEach { occurrence ->
+                        Row(Modifier.fillMaxWidth().clickable { onToggle(occurrence.id, true) }.padding(vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Text("✓", color = LocalZemmePalette.current.green, fontSize = 16.sp)
+                            Spacer(Modifier.weight(1f))
+                            Text("${formatPersianDateKey(occurrence.dateKey)} · ${occurrence.timeLabel}", color = LocalZemmePalette.current.muted, fontSize = 11.sp)
                         }
-                        Checkbox(checked = plan.completed, onCheckedChange = { onToggle(plan.id, it) }, colors = CheckboxDefaults.colors(checkedColor = LocalZemmePalette.current.green))
                     }
                 }
             }
         }
+
         SectionTitle("برنامه امروز")
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            (0..6).forEach { offset ->
-                val date = jalaliDateKey(offset)
-                val dateParts = date.split("/")
-                val dayNumber = dateParts.lastOrNull()?.toIntOrNull() ?: 0
-                val selected = selectedDay == offset
-                Column(
-                    Modifier.weight(1f).background(if (selected) LocalZemmePalette.current.green else LocalZemmePalette.current.surface, RoundedCornerShape(12.dp))
-                        .clickable { selectedDay = offset }.padding(vertical = 10.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Text(if (offset == 0) "امروز" else weekdayLabel(offset), color = if (selected) Color.White else LocalZemmePalette.current.muted, fontSize = 9.sp)
-                    Text(formatPersianNumber(dayNumber), color = if (selected) Color.White else LocalZemmePalette.current.text, fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.padding(top = 5.dp))
+        val todayPlans = plans.filter { it.dateKey == jalaliDateKey(0) }.sortedBy { it.timeLabel }
+        if (todayPlans.isEmpty()) {
+            Panel {
+                Text("برای امروز برنامه‌ای ثبت نشده است.", color = LocalZemmePalette.current.muted, fontSize = 12.sp)
+            }
+        } else {
+            Panel {
+                todayPlans.forEachIndexed { index, plan ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(plan.timeLabel, color = LocalZemmePalette.current.text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                        Spacer(Modifier.weight(1f))
+                        Text(plan.title, color = LocalZemmePalette.current.text, fontSize = 14.sp)
+                        Spacer(Modifier.width(12.dp))
+                        Text(if (plan.completed) "انجام شد" else "زمان‌بندی‌شده",
+                            color = if (plan.completed) LocalZemmePalette.current.green else LocalZemmePalette.current.muted,
+                            fontSize = 10.sp, modifier = Modifier.background(LocalZemmePalette.current.softGreen, CircleShape).padding(horizontal = 9.dp, vertical = 6.dp))
+                        Checkbox(checked = plan.completed, onCheckedChange = { onToggle(plan.id, it) },
+                            colors = CheckboxDefaults.colors(checkedColor = LocalZemmePalette.current.green))
+                    }
+                    if (index != todayPlans.lastIndex) Divider(color = LocalZemmePalette.current.line)
                 }
             }
         }
-        if (selectedPlans.isEmpty()) {
-            EmptyState("برای این روز برنامه‌ای ثبت نشده است.", "می‌توانید برای این روز یک برنامه جدید اضافه کنید.")
-        } else {
-            selectedPlans.forEach { plan ->
-                Panel(Modifier.padding(top = 8.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(checked = plan.completed, onCheckedChange = { onToggle(plan.id, it) }, colors = CheckboxDefaults.colors(checkedColor = LocalZemmePalette.current.green))
-                        Column(Modifier.weight(1f)) {
-                            Text(plan.title, color = LocalZemmePalette.current.text, fontWeight = FontWeight.Medium)
-                            Text(plan.timeLabel, color = LocalZemmePalette.current.muted, fontSize = 11.sp)
-                        }
-                        Text(if (plan.completed) "انجام شد" else "در انتظار", color = if (plan.completed) LocalZemmePalette.current.green else LocalZemmePalette.current.muted, fontSize = 10.sp)
-                    }
+
+        SectionTitle("برنامه‌های هفتگی")
+        Panel {
+            Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("تعداد برنامه", color = LocalZemmePalette.current.muted, fontSize = 11.sp)
+                Text("روز", color = LocalZemmePalette.current.text, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+            }
+            weekKeys.forEachIndexed { offset, key ->
+                val dayPlans = plans.filter { it.dateKey == key }
+                val selected = selectedDay == offset
+                Row(
+                    Modifier.fillMaxWidth().background(if (selected) LocalZemmePalette.current.softGreen else Color.Transparent, RoundedCornerShape(10.dp))
+                        .clickable { selectedDay = offset }.padding(horizontal = 10.dp, vertical = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("${formatPersianNumber(dayPlans.size)} برنامه", color = LocalZemmePalette.current.muted, fontSize = 11.sp)
+                    Spacer(Modifier.weight(1f))
+                    Text(if (offset == 0) "امروز" else weekdayLabel(offset), color = LocalZemmePalette.current.text, fontSize = 12.sp,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
+                    Spacer(Modifier.width(10.dp))
+                    Text(formatPersianDateKey(key), color = LocalZemmePalette.current.muted, fontSize = 10.sp)
                 }
             }
         }
         SectionTitle("افزودن برنامه")
         Field("عنوان برنامه", title, { title = it }, "مثلاً نماز صبح")
-        Field("زمان", time, { time = it }, "08:00")
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Field("زمان", time, { time = it }, "08:00")
+            }
+            Column(Modifier.weight(1f)) {
+                Text("روز انتخاب‌شده", color = LocalZemmePalette.current.muted, fontSize = 11.sp)
+                Text(if (selectedDay == 0) "امروز" else weekdayLabel(selectedDay), color = LocalZemmePalette.current.text,
+                    fontSize = 14.sp, modifier = Modifier.fillMaxWidth().padding(top = 15.dp))
+            }
+        }
         val validTime = time.normalizedNumericInput().matches(Regex("([01]?\\d|2[0-3]):[0-5]\\d"))
-        PrimaryButton("افزودن به برنامه", onClick = { onAdd(title, selectedDateKey, time.normalizedNumericInput()); title = "" }, enabled = title.isNotBlank() && validTime)
-        SectionTitle("برنامه‌های هفتگی")
-        Panel {
-            Text("برنامه‌های ثبت‌شده در هفت روز آینده", color = LocalZemmePalette.current.text, fontWeight = FontWeight.Medium)
-            (0..6).forEach { offset ->
-                val key = jalaliDateKey(offset)
-                val count = plans.count { it.dateKey == key }
-                Row(Modifier.fillMaxWidth().padding(top = 9.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(if (offset == 0) "امروز" else weekdayLabel(offset), color = LocalZemmePalette.current.muted, fontSize = 11.sp)
-                    Text(formatPersianNumber(count) + " برنامه", color = LocalZemmePalette.current.text, fontSize = 11.sp)
+        PrimaryButton("افزودن به برنامه", onClick = {
+            onAdd(title.trim(), selectedDateKey, time.normalizedNumericInput())
+            title = ""
+        }, enabled = title.isNotBlank() && validTime)
+        if (selectedPlans.isNotEmpty()) {
+            Text("برنامه‌های روز انتخاب‌شده", color = LocalZemmePalette.current.text, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(top = 18.dp, bottom = 8.dp))
+            selectedPlans.forEach { plan ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(plan.timeLabel, color = LocalZemmePalette.current.green, fontSize = 12.sp)
+                    Spacer(Modifier.weight(1f))
+                    Text(plan.title, color = LocalZemmePalette.current.text, fontSize = 12.sp)
+                    Checkbox(checked = plan.completed, onCheckedChange = { onToggle(plan.id, it) },
+                        colors = CheckboxDefaults.colors(checkedColor = LocalZemmePalette.current.green))
                 }
             }
         }
