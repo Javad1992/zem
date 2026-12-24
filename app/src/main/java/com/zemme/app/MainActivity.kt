@@ -166,7 +166,7 @@ fun ZemmeApp(vm: ZemmeViewModel = hiltViewModel()) {
                 NavHost(navController = nav, startDestination = "home", modifier = Modifier.padding(padding)) {
                     composable("home") { HomeScreen(openActive, activities, plans, all.isNotEmpty(), onNew = { nav.navigate("new") }, onOpen = { nav.navigate("detail/${it.id}") }, onCommitments = { nav.navigate("commitments") }, onPlanner = { nav.navigate("planner") }) }
                     composable("empty") { EmptyHomeScreen(onNew = { nav.navigate("new") }) }
-                    composable("commitments") { CommitmentsScreen(openActive, activities, onNew = { nav.navigate("new") }, onOpen = { nav.navigate("detail/${it.id}") }, onHistory = { nav.navigate("history") }) }
+                    composable("commitments") { CommitmentsScreen(openActive, activities, onNew = { nav.navigate("new") }, onOpen = { nav.navigate("detail/${it.id}") }, onHistory = { nav.navigate("history/completed") }, onArchived = { nav.navigate("history/archived") }) }
                     composable("new") { NewCommitmentScreen(onBack = { nav.popBackStack() }, onSave = { title, type, count, note, amount, breakdown -> vm.addCommitment(title, type, count, note, amount, breakdown); nav.popBackStack() }) }
                     composable("detail/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) { backStack ->
                         val id = backStack.arguments?.getLong("id") ?: -1L
@@ -181,7 +181,7 @@ fun ZemmeApp(vm: ZemmeViewModel = hiltViewModel()) {
                             ActivityEntryScreen(item, progress.remaining, onBack = { nav.popBackStack() }, onSave = { qty, amount, note, payment, breakdown -> vm.addActivity(id, qty, amount, note, payment, breakdown); nav.popBackStack() })
                         }
                     }
-                    composable("history") { HistoryScreen(all, activities, onBack = { nav.popBackStack() }, onOpen = { nav.navigate("detail/${it.id}") }) }
+                    composable("history/{tab}", arguments = listOf(navArgument("tab") { type = NavType.StringType })) { backStack -> HistoryScreen(all, activities, initialTab = if (backStack.arguments?.getString("tab") == "archived") "بایگانی‌شده" else "تکمیل‌شده", onBack = { nav.popBackStack() }, onOpen = { nav.navigate("detail/${it.id}") }) }
                     composable("planner") { PlannerScreen(plans, onAdd = { title, date, time -> vm.addPlan(title, date, time) }, onToggle = vm::togglePlan) }
                     composable("journey") { JourneyScreen(all, activities, jalaliCalendar) }
                     composable("profile") { ProfileScreen(onExport = { exportBackup.launch("zemme-backup.json") }, onImport = { importBackup.launch(arrayOf("application/json", "text/json")) }, calendar = jalaliCalendar, onCalendarChange = { enabled -> jalaliCalendar = enabled; context.getSharedPreferences("zemme_preferences", android.content.Context.MODE_PRIVATE).edit().putBoolean("jalali_calendar", enabled).apply() }, persianDigits = persianDigits, onPersianDigitsChange = { enabled -> persianDigits = enabled; context.getSharedPreferences("zemme_preferences", android.content.Context.MODE_PRIVATE).edit().putBoolean("persian_digits", enabled).apply() }, darkTheme = darkTheme, onDarkThemeChange = { enabled -> darkTheme = enabled; context.getSharedPreferences("zemme_preferences", android.content.Context.MODE_PRIVATE).edit().putBoolean("dark_theme", enabled).apply() }) }
@@ -389,7 +389,7 @@ private fun EmptyHomeScreen(onNew: () -> Unit) {
 }
 
 @Composable
-private fun CommitmentsScreen(items: List<CommitmentEntity>, activities: List<ActivityEntity>, onNew: () -> Unit, onOpen: (CommitmentEntity) -> Unit, onHistory: () -> Unit) {
+private fun CommitmentsScreen(items: List<CommitmentEntity>, activities: List<ActivityEntity>, onNew: () -> Unit, onOpen: (CommitmentEntity) -> Unit, onHistory: () -> Unit, onArchived: () -> Unit) {
     var query by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf("همه") }
     var newestFirst by remember { mutableStateOf(true) }
@@ -493,7 +493,7 @@ private fun CommitmentsScreen(items: List<CommitmentEntity>, activities: List<Ac
         OutlinedButton(onClick = onHistory, modifier = Modifier.fillMaxWidth().padding(top = 14.dp), shape = RoundedCornerShape(13.dp)) {
             Text("تاریخچه تعهدات تکمیل‌شده  ›", color = LocalZemmePalette.current.text)
         }
-        OutlinedButton(onClick = onHistory, modifier = Modifier.fillMaxWidth().padding(top = 8.dp), shape = RoundedCornerShape(13.dp)) {
+        OutlinedButton(onClick = onArchived, modifier = Modifier.fillMaxWidth().padding(top = 8.dp), shape = RoundedCornerShape(13.dp)) {
             Text("تعهدات بایگانی‌شده  ›", color = LocalZemmePalette.current.text)
         }
         PrimaryButton("تعهد جدید", onNew, Modifier.padding(top = 12.dp, bottom = 8.dp))
@@ -640,8 +640,8 @@ private fun ActivityEntryScreen(item: CommitmentEntity, remainingBalance: Long, 
 }
 
 @Composable
-private fun HistoryScreen(items: List<CommitmentEntity>, activities: List<ActivityEntity>, onBack: () -> Unit, onOpen: (CommitmentEntity) -> Unit) {
-    var tab by remember { mutableStateOf("تکمیل‌شده") }
+private fun HistoryScreen(items: List<CommitmentEntity>, activities: List<ActivityEntity>, initialTab: String, onBack: () -> Unit, onOpen: (CommitmentEntity) -> Unit) {
+    var tab by remember(initialTab) { mutableStateOf(initialTab) }
     val completed = items.filter { !it.archived && isCommitmentComplete(it, activities) }
     val visible = if (tab == "تکمیل‌شده") completed else items.filter { it.archived }
     Page {
