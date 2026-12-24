@@ -25,6 +25,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.compositionLocalOf
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,6 +64,7 @@ private val TextDark = Color(0xFF242923)
 private val Muted = Color(0xFF888A80)
 private val Line = Color(0xFFEAE7DE)
 private val SoftGreen = Color(0xFFE8EFEA)
+private val LocalPersianDigits = compositionLocalOf { true }
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
@@ -107,6 +109,7 @@ fun ZemmeApp(vm: ZemmeViewModel = hiltViewModel()) {
     val activities by vm.activities.collectAsStateWithLifecycle()
     val plans by vm.plans.collectAsStateWithLifecycle()
     var jalaliCalendar by remember { mutableStateOf(context.getSharedPreferences("zemme_preferences", android.content.Context.MODE_PRIVATE).getBoolean("jalali_calendar", true)) }
+    var persianDigits by remember { mutableStateOf(context.getSharedPreferences("zemme_preferences", android.content.Context.MODE_PRIVATE).getBoolean("persian_digits", true)) }
     val openActive = remember(active, activities) { active.filterNot { isCommitmentComplete(it, activities) } }
     val entry by nav.currentBackStackEntryAsState()
     val route = entry?.destination?.route ?: "home"
@@ -119,7 +122,7 @@ fun ZemmeApp(vm: ZemmeViewModel = hiltViewModel()) {
     }
 
     MaterialTheme(colorScheme = lightColorScheme(primary = Green, background = Cream, surface = Color.White, onSurface = TextDark)) {
-        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl, LocalPersianDigits provides persianDigits) {
             Scaffold(
                 containerColor = Cream,
                 bottomBar = {
@@ -152,7 +155,7 @@ fun ZemmeApp(vm: ZemmeViewModel = hiltViewModel()) {
                     composable("history") { HistoryScreen(all, activities, onBack = { nav.popBackStack() }, onOpen = { nav.navigate("detail/${it.id}") }) }
                     composable("planner") { PlannerScreen(plans, onAdd = { title, date, time -> vm.addPlan(title, date, time) }, onToggle = vm::togglePlan) }
                     composable("journey") { JourneyScreen(all, activities, jalaliCalendar) }
-                    composable("profile") { ProfileScreen(onExport = { exportBackup.launch("zemme-backup.json") }, onImport = { importBackup.launch(arrayOf("application/json", "text/json")) }, calendar = jalaliCalendar, onCalendarChange = { enabled -> jalaliCalendar = enabled; context.getSharedPreferences("zemme_preferences", android.content.Context.MODE_PRIVATE).edit().putBoolean("jalali_calendar", enabled).apply() }) }
+                    composable("profile") { ProfileScreen(onExport = { exportBackup.launch("zemme-backup.json") }, onImport = { importBackup.launch(arrayOf("application/json", "text/json")) }, calendar = jalaliCalendar, onCalendarChange = { enabled -> jalaliCalendar = enabled; context.getSharedPreferences("zemme_preferences", android.content.Context.MODE_PRIVATE).edit().putBoolean("jalali_calendar", enabled).apply() }, persianDigits = persianDigits, onPersianDigitsChange = { enabled -> persianDigits = enabled; context.getSharedPreferences("zemme_preferences", android.content.Context.MODE_PRIVATE).edit().putBoolean("persian_digits", enabled).apply() }) }
                 }
             }
         }
@@ -740,11 +743,12 @@ private fun isCommitmentComplete(item: CommitmentEntity, activities: List<Activi
     }
 }
 
+@Composable
 private fun formatPersianNumber(value: Int): String =
-    NumberFormat.getNumberInstance(Locale("fa", "IR")).format(value)
+    NumberFormat.getNumberInstance(if (LocalPersianDigits.current) Locale("fa", "IR") else Locale.US).format(value)
 
 @Composable
-private fun ProfileScreen(onExport: () -> Unit, onImport: () -> Unit, calendar: Boolean, onCalendarChange: (Boolean) -> Unit) {
+private fun ProfileScreen(onExport: () -> Unit, onImport: () -> Unit, calendar: Boolean, onCalendarChange: (Boolean) -> Unit, persianDigits: Boolean, onPersianDigitsChange: (Boolean) -> Unit) {
     val context = LocalContext.current
     val preferences = remember { context.getSharedPreferences("zemme_preferences", android.content.Context.MODE_PRIVATE) }
     var reminders by remember { mutableStateOf(preferences.getBoolean("reminders", true)) }
@@ -781,6 +785,8 @@ private fun ProfileScreen(onExport: () -> Unit, onImport: () -> Unit, calendar: 
             SettingSwitch("یادآوری‌ها", "یادآوری فعالیت‌های روزانه", reminders) { reminders = it; preferences.edit().putBoolean("reminders", it).apply(); ReminderScheduler.sync(context, it && notifications) }
             Divider(color = Line)
             SettingSwitch("تقویم شمسی", "نمایش تاریخ‌ها به تقویم شمسی", calendar, onChange = onCalendarChange)
+            Divider(color = Line)
+            SettingSwitch("اعداد فارسی", "نمایش اعداد به فارسی", persianDigits, onChange = onPersianDigitsChange)
             Divider(color = Line)
             SettingSwitch("اعلان‌ها", "فعال‌سازی اعلان‌های برنامه", notifications) {
                 if (it && Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
@@ -830,7 +836,9 @@ private fun jalaliDateKey(dayOffset: Int): String {
     return "%04d/%02d/%02d".format(Locale.US, calendar.get(Calendar.YEAR), calendar.get(Calendar.MONTH) + 1, calendar.get(Calendar.DAY_OF_MONTH))
 }
 
+@Composable
 private fun formatPersianDateKey(key: String): String =
-    key.split("/").mapNotNull { it.toIntOrNullLocalized() }.joinToString("/") { NumberFormat.getNumberInstance(Locale("fa", "IR")).format(it) }
+    key.split("/").mapNotNull { it.toIntOrNullLocalized() }.joinToString("/") { NumberFormat.getNumberInstance(if (LocalPersianDigits.current) Locale("fa", "IR") else Locale.US).format(it) }
 
-private fun formatToman(value: Long): String = NumberFormat.getNumberInstance(Locale("fa", "IR")).format(value)
+@Composable
+private fun formatToman(value: Long): String = NumberFormat.getNumberInstance(if (LocalPersianDigits.current) Locale("fa", "IR") else Locale.US).format(value)
