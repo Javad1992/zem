@@ -35,24 +35,26 @@ jobs:
           test -f extracted/Zemme/settings.gradle.kts
           cp -a extracted/Zemme/. .
 
-          # Apply Hilt explicitly after the Android plugin and before Kotlin/KAPT.
+          # Normalize plugin order without regex escaping in the workflow shell.
           python3 - <<'PY'
           from pathlib import Path
-          import re
           p = Path("app/build.gradle.kts")
-          s = p.read_text()
-          s = re.sub(r'(?m)^apply\\(plugin = "com\\.google\\.dagger\\.hilt\\.android"\\)\\s*\\n?', '', s)
-          block = '''plugins {
+          lines = p.read_text().splitlines()
+          lines = [line for line in lines if 'apply(plugin = "com.google.dagger.hilt.android")' not in line]
+          source = "\\n".join(lines)
+          begin = source.find("plugins {")
+          finish = source.find("}", begin)
+          if begin < 0 or finish < 0:
+              raise SystemExit("Could not locate app plugins block")
+          block = """plugins {
               id("com.android.application")
-              id("com.google.dagger.hilt.android") version "2.59.2"
+              id("com.google.dagger.hilt.android")
               id("org.jetbrains.kotlin.android")
               id("org.jetbrains.kotlin.plugin.compose")
               id("org.jetbrains.kotlin.kapt")
-          }'''
-          s, n = re.subn(r'(?s)^plugins\\s*\\{.*?\\}', block, s, count=1)
-          if n != 1:
-              raise SystemExit("Could not normalize app plugins block")
-          p.write_text(s)
+          }"""
+          source = source[:begin] + block + source[finish + 1:]
+          p.write_text(source + "\\n")
           PY
           echo "App module plugin declarations:"
           sed -n '1,25p' app/build.gradle.kts
