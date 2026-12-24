@@ -832,7 +832,7 @@ private fun ProfileScreen(onExport: () -> Unit, onImport: () -> Unit, calendar: 
             Text("توجه: بازیابی، اطلاعات فعلی برنامه را با اطلاعات فایل جایگزین می‌کند.", color = Muted, fontSize = 10.sp, modifier = Modifier.padding(top = 8.dp))
         }
         SectionTitle("درباره برنامه")
-        Panel { Text("Zemme", color = TextDark, fontWeight = FontWeight.Bold); Text("نسخه ۱.۰.۰", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 5.dp)) }
+        Panel { Text("Zemme", color = TextDark, fontWeight = FontWeight.Bold); Text("نسخه ۱.۱.۰", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 5.dp)) }
     }
 }
 
