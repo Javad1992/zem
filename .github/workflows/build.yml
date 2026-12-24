@@ -41,7 +41,7 @@ jobs:
           p = Path("app/build.gradle.kts")
           lines = p.read_text().splitlines()
           lines = [line for line in lines if 'apply(plugin = "com.google.dagger.hilt.android")' not in line]
-          source = "\\n".join(lines)
+          source = "\n".join(lines)
           begin = source.find("plugins {")
           finish = source.find("}", begin)
           if begin < 0 or finish < 0:
@@ -54,7 +54,7 @@ jobs:
               id("org.jetbrains.kotlin.kapt")
           }"""
           source = source[:begin] + block + source[finish + 1:]
-          p.write_text(source + "\\n")
+          p.write_text(source + "\n")
           PY
           echo "App module plugin declarations:"
           sed -n '1,25p' app/build.gradle.kts
