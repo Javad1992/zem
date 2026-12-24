@@ -505,7 +505,7 @@ private fun HistoryScreen(items: List<CommitmentEntity>, activities: List<Activi
             listOf("تکمیل‌شده", "بایگانی‌شده").forEach { FilterChip(selected = tab == it, onClick = { tab = it }, label = { Text(it) }) }
         }
         if (visible.isEmpty()) EmptyState("هنوز تعهدی در این بخش ندارید.", "تعهدات تکمیل‌شده و بایگانی‌شده در این بخش نمایش داده می‌شوند.")
-        else visible.forEach { item -> CommitmentCard(item, activities.filter { it.commitmentId == item.id }, onClick = { onOpen(item) }) }
+        else visible.forEach { item -> CommitmentCard(item, activities.filter { it.commitmentId == item.id }, onClick = { onOpen(item) }, status = if (item.archived) "بایگانی‌شده" else "تکمیل‌شده") }
     }
 }
 
