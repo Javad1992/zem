@@ -443,6 +443,23 @@ private fun CommitmentDetailScreen(item: CommitmentEntity, records: List<Activit
             } else {
                 Text("${quantityDone} از ${item.targetCount} ${item.unit} انجام شده", color = Muted, modifier = Modifier.padding(vertical = 12.dp))
                 LinearProgressIndicator(progress = { if (item.targetCount > 0) quantityDone.toFloat().div(item.targetCount).coerceIn(0f, 1f) else 0f }, modifier = Modifier.fillMaxWidth(), color = Green, trackColor = SoftGreen)
+                if (item.type == "نماز قضا") {
+                    val targets = parsePrayerBreakdown(item.breakdown)
+                    val recorded = records.filter { !it.isPayment }
+                        .flatMap { parsePrayerBreakdown(it.breakdown).entries }
+                        .groupBy({ it.key }, { it.value }).mapValues { entry -> entry.value.sum() }
+                    Column(Modifier.padding(top = 12.dp)) {
+                        listOf("صبح", "ظهر", "عصر", "مغرب", "عشا").forEach { prayerName ->
+                            val target = targets[prayerName] ?: 0
+                            val done = recorded[prayerName] ?: 0
+                            Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(prayerName, color = TextDark, fontSize = 12.sp)
+                                Text("انجام ${formatPersianNumber(done)}  •  باقی ${formatPersianNumber((target - done).coerceAtLeast(0))}", color = Muted, fontSize = 11.sp)
+                            }
+                            Divider(color = Line)
+                        }
+                    }
+                }
             }
         }
         SectionTitle(if (item.amountToman > 0) "تاریخچه پرداخت‌ها" else "فعالیت‌های ثبت‌شده")
