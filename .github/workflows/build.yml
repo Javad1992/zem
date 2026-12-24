@@ -65,8 +65,6 @@ jobs:
                               useModule("org.jetbrains.kotlin:kotlin-gradle-plugin:${requested.version}")
                           "org.jetbrains.kotlin.plugin.compose" ->
                               useModule("org.jetbrains.kotlin:compose-compiler-gradle-plugin:${requested.version}")
-                          "com.google.dagger.hilt.android" ->
-                              useModule("com.google.dagger:hilt-android-gradle-plugin:${requested.version}")
                       }
                   }
               }
