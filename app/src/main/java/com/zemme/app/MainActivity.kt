@@ -98,6 +98,7 @@ fun ZemmeApp(vm: ZemmeViewModel = hiltViewModel()) {
     val all by vm.all.collectAsStateWithLifecycle()
     val activities by vm.activities.collectAsStateWithLifecycle()
     val plans by vm.plans.collectAsStateWithLifecycle()
+    val openActive = remember(active, activities) { active.filterNot { isCommitmentComplete(it, activities) } }
     val entry by nav.currentBackStackEntryAsState()
     val route = entry?.destination?.route ?: "home"
     val selectedTab = when {
@@ -122,9 +123,9 @@ fun ZemmeApp(vm: ZemmeViewModel = hiltViewModel()) {
                 }
             ) { padding ->
                 NavHost(navController = nav, startDestination = "home", modifier = Modifier.padding(padding)) {
-                    composable("home") { HomeScreen(active, activities, plans, onNew = { nav.navigate("new") }, onOpen = { nav.navigate("detail/${it.id}") }, onCommitments = { nav.navigate("commitments") }, onPlanner = { nav.navigate("planner") }) }
+                    composable("home") { HomeScreen(openActive, activities, plans, onNew = { nav.navigate("new") }, onOpen = { nav.navigate("detail/${it.id}") }, onCommitments = { nav.navigate("commitments") }, onPlanner = { nav.navigate("planner") }) }
                     composable("empty") { EmptyHomeScreen(onNew = { nav.navigate("new") }) }
-                    composable("commitments") { CommitmentsScreen(active, activities, onNew = { nav.navigate("new") }, onOpen = { nav.navigate("detail/${it.id}") }, onHistory = { nav.navigate("history") }) }
+                    composable("commitments") { CommitmentsScreen(openActive, activities, onNew = { nav.navigate("new") }, onOpen = { nav.navigate("detail/${it.id}") }, onHistory = { nav.navigate("history") }) }
                     composable("new") { NewCommitmentScreen(onBack = { nav.popBackStack() }, onSave = { title, type, count, note, amount, breakdown -> vm.addCommitment(title, type, count, note, amount, breakdown); nav.popBackStack() }) }
                     composable("detail/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) { backStack ->
                         val id = backStack.arguments?.getLong("id") ?: -1L
@@ -350,20 +351,20 @@ private fun CommitmentsScreen(items: List<CommitmentEntity>, activities: List<Ac
             }
         }
         if (visible.isEmpty()) EmptyState("تعهدی برای نمایش وجود ندارد", "برای شروع، تعهد جدید خود را ثبت کنید.", "تعهد جدید", onNew)
-        else visible.forEach { item -> CommitmentCard(item, activities.filter { it.commitmentId == item.id }, onClick = { onOpen(item) }) }
+        else visible.forEach { item -> CommitmentCard(item, activities.filter { it.commitmentId == item.id }, onClick = { onOpen(item) }, status = if (item.archived) "بایگانی‌شده" else "تکمیل‌شده") }
         Spacer(Modifier.height(12.dp)); PrimaryButton("ثبت تعهد جدید", onNew)
         Text("تاریخچه تعهدات  ›", Modifier.fillMaxWidth().clickable { onHistory() }.padding(vertical = 18.dp), color = Green, textAlign = TextAlign.Center)
     }
 }
 
 @Composable
-private fun CommitmentCard(item: CommitmentEntity, records: List<ActivityEntity>, onClick: () -> Unit) {
+private fun CommitmentCard(item: CommitmentEntity, records: List<ActivityEntity>, onClick: () -> Unit, status: String = "فعال") {
     val financialProgress = FinancialProgress.from(item.amountToman, records.filter { it.isPayment }.map { it.amountToman })
     val paid = financialProgress.paid
     val amountLeft = financialProgress.remaining
     Card(Modifier.fillMaxWidth().padding(bottom = 10.dp).clickable { onClick() }, shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
         Column(Modifier.padding(15.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text(item.title, fontWeight = FontWeight.Bold, color = TextDark); Text("فعال", color = Green, fontSize = 10.sp, modifier = Modifier.background(SoftGreen, CircleShape).padding(horizontal = 9.dp, vertical = 4.dp)) }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text(item.title, fontWeight = FontWeight.Bold, color = TextDark); Text(status, color = if (status == "فعال") Green else Muted, fontSize = 10.sp, modifier = Modifier.background(SoftGreen, CircleShape).padding(horizontal = 9.dp, vertical = 4.dp)) }
             Text(item.type, color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 5.dp))
             if (item.amountToman > 0) {
                 Text("مانده: ${formatToman(amountLeft)} تومان", color = Green, fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp))
@@ -434,6 +435,7 @@ private fun CommitmentDetailScreen(item: CommitmentEntity, records: List<Activit
                     Text(if (record.isPayment) "پرداخت ثبت‌شده" else "فعالیت ثبت‌شده", color = TextDark, fontWeight = FontWeight.Medium)
                     Text(if (record.isPayment) "${formatToman(record.amountToman)} تومان" else "${record.quantity} مورد", color = Green)
                 }
+                if (record.breakdown.isNotBlank()) Text(record.breakdown.replace("|", "  •  "), color = Muted, fontSize = 10.sp, modifier = Modifier.padding(top = 6.dp))
                 if (record.note.isNotBlank()) Text(record.note, color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp))
             }
         }
@@ -477,10 +479,7 @@ private fun ActivityEntryScreen(item: CommitmentEntity, remainingBalance: Long, 
 @Composable
 private fun HistoryScreen(items: List<CommitmentEntity>, activities: List<ActivityEntity>, onBack: () -> Unit, onOpen: (CommitmentEntity) -> Unit) {
     var tab by remember { mutableStateOf("تکمیل‌شده") }
-    val completed = items.filter { item ->
-        if (item.amountToman > 0) activities.filter { it.commitmentId == item.id && it.isPayment }.sumOf { it.amountToman } >= item.amountToman
-        else item.targetCount > 0 && activities.filter { it.commitmentId == item.id && !it.isPayment }.sumOf { it.quantity } >= item.targetCount
-    }
+    val completed = items.filter { !it.archived && isCommitmentComplete(it, activities) }
     val visible = if (tab == "تکمیل‌شده") completed else items.filter { it.archived }
     Page {
         Header("تاریخچه تعهدات", onBack = onBack)
@@ -622,6 +621,15 @@ private fun JourneyScreen(items: List<CommitmentEntity>, activities: List<Activi
                 }
             }
         }
+    }
+}
+
+private fun isCommitmentComplete(item: CommitmentEntity, activities: List<ActivityEntity>): Boolean {
+    return if (item.amountToman > 0) {
+        val paid = activities.asSequence().filter { it.commitmentId == item.id && it.isPayment }.sumOf { it.amountToman }
+        paid >= item.amountToman
+    } else {
+        item.targetCount > 0 && activities.asSequence().filter { it.commitmentId == item.id && !it.isPayment }.sumOf { it.quantity } >= item.targetCount
     }
 }
 
