@@ -53,6 +53,7 @@ import com.zemme.app.domain.FinancialProgress
 import com.zemme.app.notifications.ReminderScheduler
 import dagger.hilt.android.AndroidEntryPoint
 import java.text.NumberFormat
+import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.Calendar
 
@@ -105,6 +106,7 @@ fun ZemmeApp(vm: ZemmeViewModel = hiltViewModel()) {
     val all by vm.all.collectAsStateWithLifecycle()
     val activities by vm.activities.collectAsStateWithLifecycle()
     val plans by vm.plans.collectAsStateWithLifecycle()
+    var jalaliCalendar by remember { mutableStateOf(context.getSharedPreferences("zemme_preferences", android.content.Context.MODE_PRIVATE).getBoolean("jalali_calendar", true)) }
     val openActive = remember(active, activities) { active.filterNot { isCommitmentComplete(it, activities) } }
     val entry by nav.currentBackStackEntryAsState()
     val route = entry?.destination?.route ?: "home"
@@ -149,8 +151,8 @@ fun ZemmeApp(vm: ZemmeViewModel = hiltViewModel()) {
                     }
                     composable("history") { HistoryScreen(all, activities, onBack = { nav.popBackStack() }, onOpen = { nav.navigate("detail/${it.id}") }) }
                     composable("planner") { PlannerScreen(plans, onAdd = { title, date, time -> vm.addPlan(title, date, time) }, onToggle = vm::togglePlan) }
-                    composable("journey") { JourneyScreen(all, activities) }
-                    composable("profile") { ProfileScreen(onExport = { exportBackup.launch("zemme-backup.json") }, onImport = { importBackup.launch(arrayOf("application/json", "text/json")) }) }
+                    composable("journey") { JourneyScreen(all, activities, jalaliCalendar) }
+                    composable("profile") { ProfileScreen(onExport = { exportBackup.launch("zemme-backup.json") }, onImport = { importBackup.launch(arrayOf("application/json", "text/json")) }, calendar = jalaliCalendar, onCalendarChange = { enabled -> jalaliCalendar = enabled; context.getSharedPreferences("zemme_preferences", android.content.Context.MODE_PRIVATE).edit().putBoolean("jalali_calendar", enabled).apply() }) }
                 }
             }
         }
@@ -624,12 +626,12 @@ private fun weekdayLabel(dayOffset: Int): String {
 }
 
 @Composable
-private fun JourneyScreen(items: List<CommitmentEntity>, activities: List<ActivityEntity>) {
-    val baseCalendar = remember { PersianCalendar() }
+private fun JourneyScreen(items: List<CommitmentEntity>, activities: List<ActivityEntity>, jalaliCalendar: Boolean) {
     var monthOffset by remember { mutableIntStateOf(0) }
     var selectedMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    val monthCalendar = remember(monthOffset) {
-        (baseCalendar.clone() as PersianCalendar).apply {
+    val monthCalendar = remember(monthOffset, jalaliCalendar) {
+        val base: Calendar = if (jalaliCalendar) PersianCalendar() else java.util.GregorianCalendar()
+        (base.clone() as Calendar).apply {
             add(Calendar.MONTH, monthOffset)
             set(Calendar.DAY_OF_MONTH, 1)
         }
@@ -637,18 +639,19 @@ private fun JourneyScreen(items: List<CommitmentEntity>, activities: List<Activi
     val year = monthCalendar.get(Calendar.YEAR)
     val month = monthCalendar.get(Calendar.MONTH)
     val daysInMonth = monthCalendar.getActualMaximum(Calendar.DAY_OF_MONTH)
-    val firstWeekdayOffset = (monthCalendar.get(Calendar.DAY_OF_WEEK) - Calendar.SATURDAY + 7) % 7
-    val monthLabel = remember(monthOffset) {
-        IcuSimpleDateFormat("MMMM yyyy", Locale("fa", "IR")).format(monthCalendar.time)
+    val firstWeekdayOffset = if (jalaliCalendar) (monthCalendar.get(Calendar.DAY_OF_WEEK) - Calendar.SATURDAY + 7) % 7 else (monthCalendar.get(Calendar.DAY_OF_WEEK) - Calendar.SUNDAY + 7) % 7
+    val monthLabel = remember(monthOffset, jalaliCalendar) {
+        if (jalaliCalendar) IcuSimpleDateFormat("MMMM yyyy", Locale("fa", "IR")).format(monthCalendar.time)
+        else SimpleDateFormat("MMMM yyyy", Locale("fa", "IR")).format(monthCalendar.time)
     }
-    val selectedCalendar = remember(selectedMillis) {
-        PersianCalendar().apply { timeInMillis = selectedMillis }
+    val selectedCalendar = remember(selectedMillis, jalaliCalendar) {
+        (if (jalaliCalendar) PersianCalendar() else java.util.GregorianCalendar()).apply { timeInMillis = selectedMillis }
     }
     val selectedYear = selectedCalendar.get(Calendar.YEAR)
     val selectedMonth = selectedCalendar.get(Calendar.MONTH)
     val selectedDay = selectedCalendar.get(Calendar.DAY_OF_MONTH)
     val dayActivities = activities.filter { activity ->
-        val date = PersianCalendar().apply { timeInMillis = activity.occurredAt }
+        val date = (if (jalaliCalendar) PersianCalendar() else java.util.GregorianCalendar()).apply { timeInMillis = activity.occurredAt }
         date.get(Calendar.YEAR) == selectedYear &&
             date.get(Calendar.MONTH) == selectedMonth &&
             date.get(Calendar.DAY_OF_MONTH) == selectedDay
@@ -664,7 +667,7 @@ private fun JourneyScreen(items: List<CommitmentEntity>, activities: List<Activi
                 Text("›", Modifier.clickable { monthOffset++ }.padding(8.dp), color = Green, fontSize = 24.sp)
             }
             Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 8.dp), horizontalArrangement = Arrangement.SpaceAround) {
-                listOf("ش", "ی", "د", "س", "چ", "پ", "ج").forEach { Text(it, color = Muted, fontSize = 11.sp, modifier = Modifier.weight(1f), textAlign = TextAlign.Center) }
+                (if (jalaliCalendar) listOf("ش", "ی", "د", "س", "چ", "پ", "ج") else listOf("ی", "د", "س", "چ", "پ", "ج", "ش")).forEach { Text(it, color = Muted, fontSize = 11.sp, modifier = Modifier.weight(1f), textAlign = TextAlign.Center) }
             }
             slots.forEach { week ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround) {
@@ -672,9 +675,9 @@ private fun JourneyScreen(items: List<CommitmentEntity>, activities: List<Activi
                         if (day == 0) {
                             Box(Modifier.weight(1f).height(42.dp))
                         } else {
-                            val dayCalendar = (monthCalendar.clone() as PersianCalendar).apply { set(Calendar.DAY_OF_MONTH, day) }
+                            val dayCalendar = (monthCalendar.clone() as Calendar).apply { set(Calendar.DAY_OF_MONTH, day) }
                             val hasActivity = activities.any { activity ->
-                                val d = PersianCalendar().apply { timeInMillis = activity.occurredAt }
+                                val d = (if (jalaliCalendar) PersianCalendar() else java.util.GregorianCalendar()).apply { timeInMillis = activity.occurredAt }
                                 d.get(Calendar.YEAR) == year && d.get(Calendar.MONTH) == month && d.get(Calendar.DAY_OF_MONTH) == day
                             }
                             val selected = selectedYear == year && selectedMonth == month && selectedDay == day
@@ -699,7 +702,8 @@ private fun JourneyScreen(items: List<CommitmentEntity>, activities: List<Activi
         }
         SectionTitle("جزئیات روز انتخاب‌شده")
         Panel {
-            Text("${formatPersianNumber(selectedDay)} ${IcuSimpleDateFormat("MMMM yyyy", Locale("fa", "IR")).format(selectedCalendar.time)}", color = TextDark, fontWeight = FontWeight.Bold)
+            val selectedMonthLabel = if (jalaliCalendar) IcuSimpleDateFormat("MMMM yyyy", Locale("fa", "IR")).format(selectedCalendar.time) else SimpleDateFormat("MMMM yyyy", Locale("fa", "IR")).format(selectedCalendar.time)
+            Text("${formatPersianNumber(selectedDay)} $selectedMonthLabel", color = TextDark, fontWeight = FontWeight.Bold)
             Text("${formatPersianNumber(dayActivities.size)} فعالیت در این روز ثبت شده است.", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
         }
         SectionTitle("فعالیت‌های ثبت‌شده")
@@ -740,11 +744,10 @@ private fun formatPersianNumber(value: Int): String =
     NumberFormat.getNumberInstance(Locale("fa", "IR")).format(value)
 
 @Composable
-private fun ProfileScreen(onExport: () -> Unit, onImport: () -> Unit) {
+private fun ProfileScreen(onExport: () -> Unit, onImport: () -> Unit, calendar: Boolean, onCalendarChange: (Boolean) -> Unit) {
     val context = LocalContext.current
     val preferences = remember { context.getSharedPreferences("zemme_preferences", android.content.Context.MODE_PRIVATE) }
     var reminders by remember { mutableStateOf(preferences.getBoolean("reminders", true)) }
-    var calendar by remember { mutableStateOf(preferences.getBoolean("jalali_calendar", true)) }
     var notifications by remember { mutableStateOf(preferences.getBoolean("notifications", false)) }
     val requestNotificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         notifications = granted
@@ -777,7 +780,7 @@ private fun ProfileScreen(onExport: () -> Unit, onImport: () -> Unit) {
         Panel {
             SettingSwitch("یادآوری‌ها", "یادآوری فعالیت‌های روزانه", reminders) { reminders = it; preferences.edit().putBoolean("reminders", it).apply(); ReminderScheduler.sync(context, it && notifications) }
             Divider(color = Line)
-            SettingSwitch("تقویم شمسی", "نمایش تاریخ‌ها به تقویم شمسی", calendar) { calendar = it; preferences.edit().putBoolean("jalali_calendar", it).apply() }
+            SettingSwitch("تقویم شمسی", "نمایش تاریخ‌ها به تقویم شمسی", calendar, onChange = onCalendarChange)
             Divider(color = Line)
             SettingSwitch("اعلان‌ها", "فعال‌سازی اعلان‌های برنامه", notifications) {
                 if (it && Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
