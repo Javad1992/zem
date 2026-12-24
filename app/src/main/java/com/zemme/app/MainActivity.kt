@@ -1,6 +1,9 @@
 package com.zemme.app
 
 import android.os.Bundle
+import android.os.Build
+import android.Manifest
+import android.content.pm.PackageManager
 import com.ibm.icu.util.PersianCalendar
 import android.icu.text.SimpleDateFormat as IcuSimpleDateFormat
 import android.widget.Toast
@@ -9,6 +12,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.enableEdgeToEdge
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -46,6 +50,7 @@ import com.zemme.app.data.CommitmentEntity
 import com.zemme.app.data.PlanEntity
 import com.zemme.app.ui.ZemmeViewModel
 import com.zemme.app.domain.FinancialProgress
+import com.zemme.app.notifications.ReminderScheduler
 import dagger.hilt.android.AndroidEntryPoint
 import java.text.NumberFormat
 import java.util.Locale
@@ -65,6 +70,8 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         window.statusBarColor = android.graphics.Color.rgb(247, 245, 238)
         window.navigationBarColor = android.graphics.Color.rgb(247, 245, 238)
+        val preferences = getSharedPreferences("zemme_preferences", MODE_PRIVATE)
+        ReminderScheduler.sync(this, preferences.getBoolean("reminders", true) && preferences.getBoolean("notifications", false))
         setContent { ZemmeApp() }
     }
 }
@@ -711,6 +718,12 @@ private fun ProfileScreen(onExport: () -> Unit, onImport: () -> Unit) {
     var reminders by remember { mutableStateOf(preferences.getBoolean("reminders", true)) }
     var calendar by remember { mutableStateOf(preferences.getBoolean("jalali_calendar", true)) }
     var notifications by remember { mutableStateOf(preferences.getBoolean("notifications", false)) }
+    val requestNotificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        notifications = granted
+        preferences.edit().putBoolean("notifications", granted).apply()
+        ReminderScheduler.sync(context, reminders && granted)
+        if (!granted) Toast.makeText(context, "برای دریافت یادآوری، اجازه اعلان‌ها را فعال کنید.", Toast.LENGTH_LONG).show()
+    }
     var confirmRestore by remember { mutableStateOf(false) }
     if (confirmRestore) {
         AlertDialog(
@@ -734,11 +747,19 @@ private fun ProfileScreen(onExport: () -> Unit, onImport: () -> Unit) {
         }
         SectionTitle("تنظیمات و شخصی‌سازی")
         Panel {
-            SettingSwitch("یادآوری‌ها", "یادآوری فعالیت‌های روزانه", reminders) { reminders = it; preferences.edit().putBoolean("reminders", it).apply() }
+            SettingSwitch("یادآوری‌ها", "یادآوری فعالیت‌های روزانه", reminders) { reminders = it; preferences.edit().putBoolean("reminders", it).apply(); ReminderScheduler.sync(context, it && notifications) }
             Divider(color = Line)
             SettingSwitch("تقویم شمسی", "نمایش تاریخ‌ها به تقویم شمسی", calendar) { calendar = it; preferences.edit().putBoolean("jalali_calendar", it).apply() }
             Divider(color = Line)
-            SettingSwitch("اعلان‌ها", "فعال‌سازی اعلان‌های برنامه", notifications) { notifications = it; preferences.edit().putBoolean("notifications", it).apply() }
+            SettingSwitch("اعلان‌ها", "فعال‌سازی اعلان‌های برنامه", notifications) {
+                if (it && Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                    requestNotificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                } else {
+                    notifications = it
+                    preferences.edit().putBoolean("notifications", it).apply()
+                    ReminderScheduler.sync(context, reminders && it)
+                }
+            }
         }
         SectionTitle("پشتیبان‌گیری")
         Panel {
