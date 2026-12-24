@@ -248,17 +248,27 @@ private fun HomeScreen(items: List<CommitmentEntity>, activities: List<ActivityE
             Panel(Modifier.padding(top = 14.dp)) {
                 Text("نماز قضا", Modifier.fillMaxWidth(), textAlign = TextAlign.End, color = TextDark, fontWeight = FontWeight.Bold, fontSize = 17.sp)
                 prayer.forEach { item ->
-                    val done = activities.filter { it.commitmentId == item.id && !it.isPayment }.sumOf { it.quantity }
-                    val remaining = (item.targetCount - done).coerceAtLeast(0)
-                    Row(Modifier.fillMaxWidth().clickable { onOpen(item) }.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(item.title, color = TextDark, fontWeight = FontWeight.Medium, fontSize = 13.sp)
-                        Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("انجام $done", color = Muted, fontSize = 11.sp); Text("باقی $remaining", color = Muted, fontSize = 11.sp) }
-                            LinearProgressIndicator(progress = { if (item.targetCount > 0) done.toFloat().div(item.targetCount).coerceIn(0f, 1f) else 0f }, modifier = Modifier.fillMaxWidth().padding(top = 7.dp), color = Green, trackColor = Line)
+                    val targets = parsePrayerBreakdown(item.breakdown)
+                    val recorded = activities.filter { it.commitmentId == item.id && !it.isPayment }
+                        .flatMap { parsePrayerBreakdown(it.breakdown).entries }
+                        .groupBy({ it.key }, { it.value }).mapValues { entry -> entry.value.sum() }
+                    listOf("صبح", "ظهر", "عصر", "مغرب", "عشا").forEach { prayerName ->
+                        val target = targets[prayerName] ?: 0
+                        val done = recorded[prayerName] ?: 0
+                        val remaining = (target - done).coerceAtLeast(0)
+                        Row(Modifier.fillMaxWidth().clickable { onOpen(item) }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(prayerName, color = TextDark, fontWeight = FontWeight.Medium, fontSize = 13.sp)
+                            Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text("انجام ${formatPersianNumber(done)}", color = Muted, fontSize = 11.sp)
+                                    Text("باقی ${formatPersianNumber(remaining)}", color = Muted, fontSize = 11.sp)
+                                }
+                                LinearProgressIndicator(progress = { if (target > 0) done.toFloat().div(target).coerceIn(0f, 1f) else 0f }, modifier = Modifier.fillMaxWidth().padding(top = 7.dp), color = Green, trackColor = Line)
+                            }
+                            Text("ثبت", color = Green, fontSize = 11.sp, modifier = Modifier.background(Cream, RoundedCornerShape(10.dp)).clickable { onOpen(item) }.padding(10.dp))
                         }
-                        Text("ثبت", color = Green, fontSize = 11.sp, modifier = Modifier.background(Cream, RoundedCornerShape(10.dp)).clickable { onOpen(item) }.padding(10.dp))
+                        Divider(color = Line)
                     }
-                    Divider(color = Line)
                 }
             }
         }
@@ -624,6 +634,12 @@ private fun JourneyScreen(items: List<CommitmentEntity>, activities: List<Activi
         }
     }
 }
+
+private fun parsePrayerBreakdown(value: String): Map<String, Int> =
+    value.split("|").mapNotNull { part ->
+        val pieces = part.split(":", limit = 2)
+        if (pieces.size != 2) null else pieces[0].trim() to (pieces[1].trim().toIntOrNullLocalized() ?: 0)
+    }.toMap()
 
 private fun isCommitmentComplete(item: CommitmentEntity, activities: List<ActivityEntity>): Boolean {
     return if (item.amountToman > 0) {
