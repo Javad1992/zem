@@ -35,25 +35,20 @@ jobs:
           test -f extracted/Zemme/settings.gradle.kts
           cp -a extracted/Zemme/. .
 
-          # Apply Hilt explicitly after project configuration as a safeguard.
+          # Ensure the Hilt Gradle plugin is applied to the app module.
           echo 'apply(plugin = "com.google.dagger.hilt.android")' >> app/build.gradle.kts
 
           # Use stable plugin versions for the CI build.
           sed -i 's/com.android.application") version "9.6.0"/com.android.application") version "9.5.0"/' build.gradle.kts
           sed -i 's/version "2.5.0"/version "2.4.21"/g' build.gradle.kts
 
-          # Compose 1.13.1 requires Android API 37.1 or newer.
           if grep -qE 'compileSdk[[:space:]]*=[[:space:]]*37([[:space:]]|$)' app/build.gradle.kts; then
             sed -i '/compileSdk[[:space:]]*=[[:space:]]*37/a\    compileSdkMinor = 2' app/build.gradle.kts
           fi
 
-          # Align Kotlin metadata reader used by annotation processors.
           printf '\nconfigurations.configureEach {\n    resolutionStrategy.force("org.jetbrains.kotlin:kotlin-metadata-jvm:2.4.21")\n}\n' >> app/build.gradle.kts
-
-          # Keep the legacy Kotlin Android plugin compatible with AGP 9.
           printf '\nandroid.newDsl=false\n' >> gradle.properties
 
-          # Resolve Kotlin plugin implementation artifacts directly.
           cat > settings.gradle.kts <<'SETTINGS'
           pluginManagement {
               resolutionStrategy {
@@ -64,6 +59,8 @@ jobs:
                               useModule("org.jetbrains.kotlin:kotlin-gradle-plugin:${requested.version}")
                           "org.jetbrains.kotlin.plugin.compose" ->
                               useModule("org.jetbrains.kotlin:compose-compiler-gradle-plugin:${requested.version}")
+                          "com.google.dagger.hilt.android" ->
+                              useModule("com.google.dagger:hilt-android-gradle-plugin:${requested.version}")
                       }
                   }
               }
