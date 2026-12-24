@@ -709,18 +709,44 @@ private fun JourneyScreen(items: List<CommitmentEntity>, activities: List<Activi
             Text("${formatPersianNumber(selectedDay)} $selectedMonthLabel", color = TextDark, fontWeight = FontWeight.Bold)
             Text("${formatPersianNumber(dayActivities.size)} فعالیت در این روز ثبت شده است.", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
         }
-        SectionTitle("فعالیت‌های ثبت‌شده")
         if (dayActivities.isEmpty()) {
-            EmptyState("برای این روز فعالیتی ثبت نشده است.", "با ثبت فعالیت‌های روزانه، مسیر پیشرفت شما در این تقویم نمایش داده می‌شود.")
+            SectionTitle("فعالیت نماز")
+            EmptyState("هنوز فعالیتی ثبت نشده است.", "با ثبت فعالیت‌های روزانه، مسیر پیشرفت شما در این تقویم نمایش داده می‌شود.")
+            SectionTitle("فعالیت روزه")
+            Text("هنوز فعالیتی ثبت نشده است.", color = Muted, fontSize = 12.sp)
+            SectionTitle("سایر تعهدات")
+            Text("هنوز فعالیتی ثبت نشده است.", color = Muted, fontSize = 12.sp)
         } else {
-            dayActivities.forEach { activity ->
+            val prayerActivities = dayActivities.filter { activity -> items.firstOrNull { it.id == activity.commitmentId }?.type == "نماز قضا" }
+            val fastingActivities = dayActivities.filter { activity -> items.firstOrNull { it.id == activity.commitmentId }?.type == "روزه قضا" }
+            val otherActivities = dayActivities.filter { activity -> items.firstOrNull { it.id == activity.commitmentId }?.type !in listOf("نماز قضا", "روزه قضا") }
+            SectionTitle("فعالیت نماز")
+            if (prayerActivities.isEmpty()) Text("هنوز فعالیتی ثبت نشده است.", color = Muted, fontSize = 12.sp)
+            prayerActivities.forEach { activity ->
+                val related = items.firstOrNull { it.id == activity.commitmentId }
+                Panel(Modifier.padding(bottom = 8.dp)) {
+                    Text(related?.title ?: "نماز قضا", color = TextDark, fontWeight = FontWeight.Medium)
+                    Text(activity.breakdown.replace("|", "  •  "), color = Green, fontSize = 12.sp, modifier = Modifier.padding(top = 5.dp))
+                    if (activity.note.isNotBlank()) Text(activity.note, color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
+                }
+            }
+            SectionTitle("فعالیت روزه")
+            if (fastingActivities.isEmpty()) Text("هنوز فعالیتی ثبت نشده است.", color = Muted, fontSize = 12.sp)
+            fastingActivities.forEach { activity ->
+                val related = items.firstOrNull { it.id == activity.commitmentId }
+                Panel(Modifier.padding(bottom = 8.dp)) {
+                    Text(related?.title ?: "روزه قضا", color = TextDark, fontWeight = FontWeight.Medium)
+                    Text("${formatPersianNumber(activity.quantity)} روز", color = Green, fontSize = 12.sp, modifier = Modifier.padding(top = 5.dp))
+                    if (activity.note.isNotBlank()) Text(activity.note, color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
+                }
+            }
+            SectionTitle("سایر تعهدات")
+            if (otherActivities.isEmpty()) Text("هنوز فعالیتی ثبت نشده است.", color = Muted, fontSize = 12.sp)
+            otherActivities.forEach { activity ->
                 val related = items.firstOrNull { it.id == activity.commitmentId }
                 Panel(Modifier.padding(bottom = 8.dp)) {
                     Text(related?.title ?: "تعهد", color = TextDark, fontWeight = FontWeight.Medium)
-                    Text(
-                        if (activity.isPayment) "${formatToman(activity.amountToman)} تومان پرداخت" else "${formatPersianNumber(activity.quantity)} مورد فعالیت",
-                        color = Green, fontSize = 12.sp, modifier = Modifier.padding(top = 5.dp)
-                    )
+                    Text(if (activity.isPayment) "${formatToman(activity.amountToman)} تومان پرداخت" else "${formatPersianNumber(activity.quantity)} مورد فعالیت", color = Green, fontSize = 12.sp, modifier = Modifier.padding(top = 5.dp))
                     if (activity.note.isNotBlank()) Text(activity.note, color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
                 }
             }
