@@ -36,7 +36,7 @@ jobs:
           cp -a extracted/Zemme/. .
 
           # Apply Hilt explicitly after project configuration as a safeguard.
-          printf '\\napply(plugin = "com.google.dagger.hilt.android")\\n' >> app/build.gradle.kts
+          echo 'apply(plugin = "com.google.dagger.hilt.android")' >> app/build.gradle.kts
 
           # Use stable plugin versions for the CI build.
           sed -i 's/com.android.application") version "9.6.0"/com.android.application") version "9.5.0"/' build.gradle.kts
