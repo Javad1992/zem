@@ -385,7 +385,8 @@ private fun NewCommitmentScreen(onBack: () -> Unit, onSave: (String, String, Int
     var monetaryRight by remember { mutableStateOf(false) }
     val breakdown = "صبح:$fajr|ظهر:$dhuhr|عصر:$asr|مغرب:$maghrib|عشا:$isha"
     val prayerTotal = listOf(fajr, dhuhr, asr, maghrib, isha).sumOf { it.toIntOrNullLocalized() ?: 0 }
-    val financial = type in ZemmeViewModel.financialTypes || (type == "حق الناس" && monetaryRight)
+    val canBeMonetary = type == "حق الناس" || type == "نذر"
+    val financial = type in ZemmeViewModel.financialTypes || (canBeMonetary && monetaryRight)
     Page {
         Header("تعهد جدید", onBack = onBack)
         Text("نوع تعهد", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = TextDark)
@@ -395,7 +396,7 @@ private fun NewCommitmentScreen(onBack: () -> Unit, onSave: (String, String, Int
             DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) { ZemmeViewModel.types.forEach { DropdownMenuItem(text = { Text(it) }, onClick = { type = it; expanded = false }) } }
         }
         Field("عنوان تعهد", title, { title = it }, "عنوان را وارد کنید")
-        if (type == "حق الناس") { Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(checked = monetaryRight, onCheckedChange = { monetaryRight = it }, colors = CheckboxDefaults.colors(checkedColor = Green)); Text("این تعهد مالی است و با تومان ثبت می‌شود", color = TextDark, fontSize = 12.sp) } }
+        if (canBeMonetary) { Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(checked = monetaryRight, onCheckedChange = { monetaryRight = it }, colors = CheckboxDefaults.colors(checkedColor = Green)); Text("این تعهد مالی است و با تومان ثبت می‌شود", color = TextDark, fontSize = 12.sp) } }
         if (financial) Field("مبلغ کل (تومان)", amount, { amount = it }, "مثلاً ۵۰۰۰۰۰", true)
         else if (type == "نماز قضا") {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) { Column(Modifier.weight(1f)) { Field("صبح", fajr, { fajr = it }, "تعداد نماز صبح", true); Field("عصر", asr, { asr = it }, "تعداد نماز عصر", true); Field("عشا", isha, { isha = it }, "تعداد نماز عشا", true) }; Column(Modifier.weight(1f)) { Field("ظهر", dhuhr, { dhuhr = it }, "تعداد نماز ظهر", true); Field("مغرب", maghrib, { maghrib = it }, "تعداد نماز مغرب", true) } }
