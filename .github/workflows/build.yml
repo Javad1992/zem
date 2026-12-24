@@ -92,7 +92,7 @@ jobs:
               if pos < 0:
                   raise SystemExit("Could not locate dependencies block in app/build.gradle.kts")
               pos += len("dependencies {")
-              data = data[:pos] + '\\n    implementation("com.ibm.icu:icu4j:77.1")' + data[pos:]
+              data = data[:pos] + chr(10) + '    implementation("com.ibm.icu:icu4j:77.1")' + chr(10) + data[pos:]
           gradle.write_text(data)
           PY
 
