@@ -1,6 +1,6 @@
 name: Build Zemme APK
 
-on:
+"on":
   push:
     paths:
       - "Zemme-Android-Source.zip"
@@ -11,10 +11,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: zemme-android-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -22,45 +18,39 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-      - name: Locate and extract Android project
+
+      - name: Extract and prepare project
+        shell: bash
         run: |
-          if [ -f Zemme-Android-Source.zip ]; then
-            ARCHIVE=Zemme-Android-Source.zip
-          elif [ -f "Zemme-Android-Source(1).zip" ]; then
-            ARCHIVE="Zemme-Android-Source(1).zip"
+          set -euo pipefail
+          if [[ -f "Zemme-Android-Source.zip" ]]; then
+            archive="Zemme-Android-Source.zip"
+          elif [[ -f "Zemme-Android-Source(1).zip" ]]; then
+            archive="Zemme-Android-Source(1).zip"
           else
             echo "Source archive not found"
             exit 1
           fi
-          unzip -q "$ARCHIVE" -d extracted
+          unzip -q "$archive" -d extracted
           test -f extracted/Zemme/settings.gradle.kts
           cp -a extracted/Zemme/. .
-          # Compose 1.13.1 requires Android API 37.2 (API 37, minor level 2).
-          if grep -qE 'compileSdk[[:space:]]*=[[:space:]]*37([[:space:]]|$)' app/build.gradle.kts && ! grep -q 'compileSdkMinor' app/build.gradle.kts; then
-            sed -i '/compileSdk[[:space:]]*=[[:space:]]*37/a\\    compileSdkMinor = 2' app/build.gradle.kts
-          fi
-          # Hilt 2.59.2's metadata reader must match the Kotlin 2.4 compiler metadata.
-          if ! grep -q 'kotlin-metadata-jvm:2.4.21' app/build.gradle.kts; then
-            cat >> app/build.gradle.kts <<'GRADLE'
 
-configurations.configureEach {
-    resolutionStrategy.force("org.jetbrains.kotlin:kotlin-metadata-jvm:2.4.21")
-}
-GRADLE
-          fi
-          # AGP 9 new DSL is incompatible with the legacy Kotlin Android plugin.
-          # Keep the current KAPT-based project setup while temporarily using the old DSL.
-          if ! grep -q "^android.newDsl=" gradle.properties; then
-            echo "android.newDsl=false" >> gradle.properties
-          else
-            sed -i "s/^android.newDsl=.*/android.newDsl=false/" gradle.properties
-          fi
-          # AGP 9.6.0 is not a stable published release yet; use stable AGP 9.5.0.
+          # Use stable plugin versions for the CI build.
           sed -i 's/com.android.application") version "9.6.0"/com.android.application") version "9.5.0"/' build.gradle.kts
-          # Pin Kotlin plugins to the published stable 2.4.21 line for this CI build.
           sed -i 's/version "2.5.0"/version "2.4.21"/g' build.gradle.kts
-          # Bypass plugin-marker lookup for Kotlin plugins; resolve their implementation
-          # artifacts directly from Maven Central instead.
+
+          # Compose 1.13.1 requires Android API 37.1 or newer.
+          if grep -qE 'compileSdk[[:space:]]*=[[:space:]]*37([[:space:]]|$)' app/build.gradle.kts; then
+            sed -i '/compileSdk[[:space:]]*=[[:space:]]*37/a\    compileSdkMinor = 2' app/build.gradle.kts
+          fi
+
+          # Align Kotlin metadata reader used by annotation processors.
+          printf '\nconfigurations.configureEach {\n    resolutionStrategy.force("org.jetbrains.kotlin:kotlin-metadata-jvm:2.4.21")\n}\n' >> app/build.gradle.kts
+
+          # Keep the legacy Kotlin Android plugin compatible with AGP 9.
+          printf '\nandroid.newDsl=false\n' >> gradle.properties
+
+          # Resolve Kotlin plugin implementation artifacts directly.
           cat > settings.gradle.kts <<'SETTINGS'
           pluginManagement {
               resolutionStrategy {
@@ -90,29 +80,33 @@ GRADLE
           rootProject.name = "Zemme"
           include(":app")
           SETTINGS
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
+
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
-        with:
-          packages: 'platform-tools'
+
       - name: Install Android SDK
+        shell: bash
         run: |
           yes | sdkmanager --licenses >/dev/null
           sdkmanager "platforms;android-37.2" "build-tools;37.0.0"
-          # Android publishes API 37 as android-37.2; AGP may look for android-37.
-          if [ -d "$ANDROID_HOME/platforms/android-37.2" ] && [ ! -e "$ANDROID_HOME/platforms/android-37" ]; then
+          if [[ -d "$ANDROID_HOME/platforms/android-37.2" && ! -e "$ANDROID_HOME/platforms/android-37" ]]; then
             ln -s android-37.2 "$ANDROID_HOME/platforms/android-37"
           fi
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "9.9.3"
+
       - name: Run tests and build APK
         run: gradle --no-daemon clean testDebugUnitTest assembleDebug
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
