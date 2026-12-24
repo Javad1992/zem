@@ -676,7 +676,7 @@ private fun PlannerScreen(plans: List<PlanEntity>, onAdd: (String, String, Strin
             groupedActive.forEach { (planTitle, occurrences) ->
                 val first = occurrences.minByOrNull { it.dateKey + it.timeLabel }
                 val schedule = occurrences.sortedWith(compareBy<PlanEntity> { it.dateKey }.thenBy { it.timeLabel })
-                    .joinToString("، ") { "${formatPersianDateKey(it.dateKey)} · ${it.timeLabel}" }
+                    .joinToString("، ") { "${it.dateKey} · ${it.timeLabel}" }
                 Panel(Modifier.padding(bottom = 10.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text("فعال", color = LocalZemmePalette.current.green, fontSize = 11.sp, fontWeight = FontWeight.Medium,
