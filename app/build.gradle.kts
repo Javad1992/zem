@@ -16,6 +16,9 @@ android {
         versionCode = 2
         versionName = "1.1.0"
     }
+    if (file("zemme-debug.keystore").exists()) {
+        signingConfigs.getByName("debug").storeFile = file("zemme-debug.keystore")
+    }
     buildFeatures { compose = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
