@@ -475,7 +475,9 @@ private fun CommitmentDetailScreen(item: CommitmentEntity, records: List<Activit
                 if (record.note.isNotBlank()) Text(record.note, color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp))
             }
         }
-        PrimaryButton(if (item.amountToman > 0) "ثبت پرداخت / فعالیت" else "ثبت فعالیت", onRecord)
+        val isComplete = if (item.amountToman > 0) balance <= 0L else item.targetCount > 0 && quantityDone >= item.targetCount
+        if (isComplete) Text("این تعهد تکمیل شده است.", Modifier.fillMaxWidth().padding(vertical = 14.dp), textAlign = TextAlign.Center, color = Green, fontWeight = FontWeight.Medium)
+        else PrimaryButton(if (item.amountToman > 0) "ثبت پرداخت / فعالیت" else "ثبت فعالیت", onRecord)
         Text("بایگانی تعهد", Modifier.fillMaxWidth().clickable { onArchive() }.padding(15.dp), textAlign = TextAlign.Center, color = Muted)
     }
 }
