@@ -1,0 +1,708 @@
+package com.zemme.app
+
+import android.os.Bundle
+import com.ibm.icu.util.PersianCalendar
+import android.icu.text.SimpleDateFormat as IcuSimpleDateFormat
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import kotlinx.coroutines.launch
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import com.zemme.app.data.ActivityEntity
+import com.zemme.app.data.CommitmentEntity
+import com.zemme.app.data.PlanEntity
+import com.zemme.app.ui.ZemmeViewModel
+import com.zemme.app.domain.FinancialProgress
+import dagger.hilt.android.AndroidEntryPoint
+import java.text.NumberFormat
+import java.util.Locale
+import java.util.Calendar
+
+private val Cream = Color(0xFFF7F5EE)
+private val Green = Color(0xFF12483D)
+private val TextDark = Color(0xFF242923)
+private val Muted = Color(0xFF888A80)
+private val Line = Color(0xFFEAE7DE)
+private val SoftGreen = Color(0xFFE8EFEA)
+
+@AndroidEntryPoint
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        window.statusBarColor = android.graphics.Color.rgb(247, 245, 238)
+        window.navigationBarColor = android.graphics.Color.rgb(247, 245, 238)
+        setContent { ZemmeApp() }
+    }
+}
+
+@Composable
+fun ZemmeApp(vm: ZemmeViewModel = hiltViewModel()) {
+    val nav = rememberNavController()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val exportBackup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) scope.launch {
+            runCatching {
+                val json = vm.createBackupJson()
+                val output = context.contentResolver.openOutputStream(uri) ?: error("امکان ذخیره فایل وجود ندارد.")
+                output.bufferedWriter(Charsets.UTF_8).use { it.write(json) }
+            }.onSuccess { Toast.makeText(context, "نسخه پشتیبان ذخیره شد.", Toast.LENGTH_LONG).show() }
+             .onFailure { Toast.makeText(context, it.message ?: "خطا در تهیه نسخه پشتیبان", Toast.LENGTH_LONG).show() }
+        }
+    }
+    val importBackup = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            runCatching {
+                val json = context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                    ?: error("امکان خواندن فایل وجود ندارد.")
+                vm.restoreBackupJson(json)
+            }.onSuccess { Toast.makeText(context, "اطلاعات پشتیبان بازیابی شد.", Toast.LENGTH_LONG).show() }
+             .onFailure { Toast.makeText(context, it.message ?: "فایل پشتیبان معتبر نیست.", Toast.LENGTH_LONG).show() }
+        }
+    }
+    val active by vm.active.collectAsStateWithLifecycle()
+    val all by vm.all.collectAsStateWithLifecycle()
+    val activities by vm.activities.collectAsStateWithLifecycle()
+    val plans by vm.plans.collectAsStateWithLifecycle()
+    val entry by nav.currentBackStackEntryAsState()
+    val route = entry?.destination?.route ?: "home"
+    val selectedTab = when {
+        route.startsWith("commitments") || route.startsWith("detail") || route.startsWith("new") || route.startsWith("activity") || route.startsWith("history") -> "commitments"
+        route.startsWith("planner") -> "planner"
+        route.startsWith("journey") -> "journey"
+        route.startsWith("profile") -> "profile"
+        else -> "home"
+    }
+
+    MaterialTheme(colorScheme = lightColorScheme(primary = Green, background = Cream, surface = Color.White, onSurface = TextDark)) {
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+            Scaffold(
+                containerColor = Cream,
+                bottomBar = {
+                    if (!route.startsWith("new") && !route.startsWith("detail") && !route.startsWith("activity")) {
+                        BottomNavigation(selectedTab) { tab ->
+                            val destination = when (tab) { "home" -> "home"; "commitments" -> "commitments"; "planner" -> "planner"; "journey" -> "journey"; else -> "profile" }
+                            nav.navigate(destination) { launchSingleTop = true; popUpTo("home") { saveState = true }; restoreState = true }
+                        }
+                    }
+                }
+            ) { padding ->
+                NavHost(navController = nav, startDestination = "home", modifier = Modifier.padding(padding)) {
+                    composable("home") { HomeScreen(active, activities, plans, onNew = { nav.navigate("new") }, onOpen = { nav.navigate("detail/${it.id}") }, onCommitments = { nav.navigate("commitments") }, onPlanner = { nav.navigate("planner") }) }
+                    composable("empty") { EmptyHomeScreen(onNew = { nav.navigate("new") }) }
+                    composable("commitments") { CommitmentsScreen(active, activities, onNew = { nav.navigate("new") }, onOpen = { nav.navigate("detail/${it.id}") }, onHistory = { nav.navigate("history") }) }
+                    composable("new") { NewCommitmentScreen(onBack = { nav.popBackStack() }, onSave = { title, type, count, note, amount, breakdown -> vm.addCommitment(title, type, count, note, amount, breakdown); nav.popBackStack() }) }
+                    composable("detail/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) { backStack ->
+                        val id = backStack.arguments?.getLong("id") ?: -1L
+                        val item = all.firstOrNull { it.id == id }
+                        if (item != null) CommitmentDetailScreen(item, activities.filter { it.commitmentId == id }, onBack = { nav.popBackStack() }, onRecord = { nav.navigate("activity/$id") }, onArchive = { vm.archive(id); nav.popBackStack() })
+                    }
+                    composable("activity/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) { backStack ->
+                        val id = backStack.arguments?.getLong("id") ?: -1L
+                        val item = all.firstOrNull { it.id == id }
+                        if (item != null) {
+                            val progress = FinancialProgress.from(item.amountToman, activities.filter { it.commitmentId == id && it.isPayment }.map { it.amountToman })
+                            ActivityEntryScreen(item, progress.remaining, onBack = { nav.popBackStack() }, onSave = { qty, amount, note, payment, breakdown -> vm.addActivity(id, qty, amount, note, payment, breakdown); nav.popBackStack() })
+                        }
+                    }
+                    composable("history") { HistoryScreen(all, activities, onBack = { nav.popBackStack() }, onOpen = { nav.navigate("detail/${it.id}") }) }
+                    composable("planner") { PlannerScreen(plans, onAdd = { title, date, time -> vm.addPlan(title, date, time) }, onToggle = vm::togglePlan) }
+                    composable("journey") { JourneyScreen(all, activities) }
+                    composable("profile") { ProfileScreen(onExport = { exportBackup.launch("zemme-backup.json") }, onImport = { importBackup.launch(arrayOf("application/json", "text/json")) }) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BottomNavigation(selected: String, onSelect: (String) -> Unit) {
+    Surface(color = Color.White, shadowElevation = 5.dp) {
+        Row(Modifier.fillMaxWidth().navigationBarsPadding().height(62.dp), horizontalArrangement = Arrangement.SpaceAround, verticalAlignment = Alignment.CenterVertically) {
+            val items = listOf(Triple("home", "⌂", "خانه"), Triple("commitments", "▤", "تعهدات"), Triple("planner", "▦", "برنامه‌ریزی"), Triple("journey", "⌁", "مسیر من"), Triple("profile", "♙", "پروفایل"))
+            items.forEach { (key, glyph, label) ->
+                val chosen = selected == key
+                Column(Modifier.weight(1f).fillMaxHeight().clickable { onSelect(key) }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                    Text(glyph, color = if (chosen) Green else Muted, fontSize = 21.sp)
+                    Text(label, color = if (chosen) Green else Muted, fontSize = 10.sp, fontWeight = if (chosen) FontWeight.Bold else FontWeight.Normal)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Page(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    Column(modifier.fillMaxSize().background(Cream).verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 16.dp), content = content)
+}
+
+@Composable
+private fun Header(title: String, trailing: String? = null, onBack: (() -> Unit)? = null) {
+    Row(Modifier.fillMaxWidth().padding(bottom = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (onBack != null) Text("‹", Modifier.clickable { onBack() }.padding(end = 12.dp), color = TextDark, fontSize = 28.sp)
+            Text(title, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = TextDark)
+        }
+        if (trailing != null) Text(trailing, color = Green, fontSize = 13.sp)
+    }
+}
+
+@Composable
+private fun Panel(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    Card(modifier = modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Color.White), elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)) {
+        Column(Modifier.padding(16.dp), content = content)
+    }
+}
+
+@Composable
+private fun PrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+    Button(onClick = onClick, enabled = enabled, modifier = modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(12.dp), colors = ButtonDefaults.buttonColors(containerColor = Green)) { Text(text, fontWeight = FontWeight.SemiBold) }
+}
+
+@Composable
+private fun Field(label: String, value: String, onValue: (String) -> Unit, hint: String = "", numeric: Boolean = false, singleLine: Boolean = true) {
+    Column(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
+        Text(label, color = TextDark, fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(bottom = 7.dp))
+        OutlinedTextField(value = value, onValueChange = onValue, modifier = Modifier.fillMaxWidth(), placeholder = { Text(hint, fontSize = 13.sp, color = Muted) }, singleLine = singleLine, shape = RoundedCornerShape(11.dp), keyboardOptions = KeyboardOptions(keyboardType = if (numeric) KeyboardType.Number else KeyboardType.Text), colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Green, unfocusedBorderColor = Line, focusedContainerColor = Color.White, unfocusedContainerColor = Color.White))
+    }
+}
+
+@Composable
+private fun SectionTitle(text: String, action: String? = null, onAction: (() -> Unit)? = null) {
+    Row(Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 10.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        Text(text, color = TextDark, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+        if (action != null) Text(action, Modifier.clickable { onAction?.invoke() }, color = Green, fontSize = 12.sp)
+    }
+}
+
+@Composable
+private fun EmptyState(message: String, detail: String, button: String? = null, onClick: (() -> Unit)? = null) {
+    Panel(Modifier.padding(top = 28.dp)) {
+        Spacer(Modifier.height(22.dp))
+        Text(message, Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = TextDark, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+        Text(detail, Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 18.dp), textAlign = TextAlign.Center, color = Muted, fontSize = 12.sp, lineHeight = 20.sp)
+        if (button != null && onClick != null) PrimaryButton(button, onClick)
+        Spacer(Modifier.height(12.dp))
+    }
+}
+
+@Composable
+private fun HomeScreen(items: List<CommitmentEntity>, activities: List<ActivityEntity>, plans: List<PlanEntity>, onNew: () -> Unit, onOpen: (CommitmentEntity) -> Unit, onCommitments: () -> Unit, onPlanner: () -> Unit) {
+    Page {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
+            Column {
+                Text("ذمّه", fontSize = 23.sp, fontWeight = FontWeight.Bold, color = TextDark)
+                Text("سلام، خوش آمدید", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 5.dp))
+            }
+            Text("♙", color = Green, fontSize = 23.sp)
+        }
+        Text("باقی، اندازه دارد", Modifier.fillMaxWidth().padding(top = 22.dp), textAlign = TextAlign.End, color = TextDark, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+        Text("قدم‌های کوچک، با آرامش و پیوستگی", Modifier.fillMaxWidth(), textAlign = TextAlign.End, color = Muted, fontSize = 12.sp)
+        if (items.isEmpty()) {
+            EmptyState("هنوز تعهدی ثبت نکرده‌اید.", "می‌توانید از اینجا تعهدات خود را ثبت و پیگیری کنید.", "ثبت اولین تعهد", onNew)
+        } else {
+        val todayKey = jalaliDateKey(0)
+        val todayPlans = plans.count { it.dateKey == todayKey && !it.completed }
+        Row(Modifier.fillMaxWidth().padding(top = 18.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            StatTile("تعهدات باز", items.size.toString(), "▤", Modifier.weight(1f), onCommitments)
+            StatTile("برنامه‌های امروز", todayPlans.toString(), "▦", Modifier.weight(1f), onPlanner)
+        }
+        val prayer = items.filter { it.type == "نماز قضا" }
+        val fasting = items.filter { it.type == "روزه قضا" }
+        if (prayer.isNotEmpty()) {
+            Panel(Modifier.padding(top = 14.dp)) {
+                Text("نماز قضا", Modifier.fillMaxWidth(), textAlign = TextAlign.End, color = TextDark, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                prayer.forEach { item ->
+                    val done = activities.filter { it.commitmentId == item.id && !it.isPayment }.sumOf { it.quantity }
+                    val remaining = (item.targetCount - done).coerceAtLeast(0)
+                    Row(Modifier.fillMaxWidth().clickable { onOpen(item) }.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(item.title, color = TextDark, fontWeight = FontWeight.Medium, fontSize = 13.sp)
+                        Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("انجام $done", color = Muted, fontSize = 11.sp); Text("باقی $remaining", color = Muted, fontSize = 11.sp) }
+                            LinearProgressIndicator(progress = { if (item.targetCount > 0) done.toFloat().div(item.targetCount).coerceIn(0f, 1f) else 0f }, modifier = Modifier.fillMaxWidth().padding(top = 7.dp), color = Green, trackColor = Line)
+                        }
+                        Text("ثبت", color = Green, fontSize = 11.sp, modifier = Modifier.background(Cream, RoundedCornerShape(10.dp)).clickable { onOpen(item) }.padding(10.dp))
+                    }
+                    Divider(color = Line)
+                }
+            }
+        }
+        if (fasting.isNotEmpty()) {
+            Panel(Modifier.padding(top = 14.dp)) {
+                Text("روزه قضا", Modifier.fillMaxWidth(), textAlign = TextAlign.End, color = TextDark, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                fasting.forEach { item ->
+                    val done = activities.filter { it.commitmentId == item.id && !it.isPayment }.sumOf { it.quantity }
+                    val remaining = (item.targetCount - done).coerceAtLeast(0)
+                    Row(Modifier.fillMaxWidth().clickable { onOpen(item) }.padding(top = 16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("باقی $remaining", color = TextDark, fontWeight = FontWeight.Bold)
+                        Text("از ${item.targetCount} روز", color = Muted, fontSize = 12.sp)
+                    }
+                    LinearProgressIndicator(progress = { if (item.targetCount > 0) done.toFloat().div(item.targetCount).coerceIn(0f, 1f) else 0f }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp), color = Green, trackColor = Line)
+                }
+            }
+        }
+        SectionTitle("برنامه امروز", "برنامه‌ریزی", onPlanner)
+        val todaysItems = plans.filter { it.dateKey == todayKey }
+        if (todaysItems.isEmpty()) {
+            Panel { Text("هنوز برنامه‌ای برای امروز ثبت نشده است.", color = Muted, fontSize = 12.sp) }
+        } else {
+            todaysItems.forEach { plan ->
+                Panel(Modifier.padding(bottom = 7.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(plan.timeLabel, color = Green, fontSize = 12.sp)
+                        Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+                            Text(plan.title, color = TextDark, fontWeight = FontWeight.Medium)
+                            Text(if (plan.completed) "انجام شده" else "در انتظار انجام", color = Muted, fontSize = 10.sp)
+                        }
+                        if (plan.completed) Text("✓", color = Green)
+                    }
+                }
+            }
+        }
+        SectionTitle("دیگر تعهدات", "همه تعهدات", onCommitments)
+        val otherTypes = listOf("نذر", "کفاره", "خمس", "زکات", "حق الناس", "سایر واجبات")
+        otherTypes.chunked(3).forEach { group ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                group.forEach { type ->
+                    val count = items.count { it.type == type || (type == "سایر واجبات" && it.type == "حق الناس") }
+                    Column(Modifier.weight(1f).padding(bottom = 8.dp).background(Color.White, RoundedCornerShape(15.dp)).clickable { onCommitments() }.padding(vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(when(type) { "خمس" -> "◉"; "کفاره" -> "♡"; "نذر" -> "♧"; "زکات" -> "✧"; "حق الناس" -> "♙"; else -> "✣" }, color = Green, fontSize = 21.sp)
+                        Text(type, color = TextDark, fontSize = 11.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 9.dp))
+                        Text("$count باز", color = Muted, fontSize = 10.sp, modifier = Modifier.padding(top = 6.dp))
+                    }
+                }
+                repeat(3 - group.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            PrimaryButton("تعهد جدید +", onNew, Modifier.weight(1f))
+            OutlinedButton(onClick = { if (items.isNotEmpty()) onOpen(items.first()) else onNew() }, modifier = Modifier.weight(1f).height(48.dp), shape = RoundedCornerShape(12.dp)) { Text("ثبت فعالیت", color = Green, fontSize = 11.sp) }
+            OutlinedButton(onClick = onPlanner, modifier = Modifier.weight(1f).height(48.dp), shape = RoundedCornerShape(12.dp)) { Text("برنامه جدید", color = Green, fontSize = 11.sp) }
+        }
+        }
+    }
+}
+
+@Composable
+private fun StatTile(title: String, value: String, glyph: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Column(modifier.background(Color.White, RoundedCornerShape(17.dp)).clickable { onClick() }.padding(15.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) { Text(title, color = Muted, fontSize = 11.sp); Text(glyph, color = Green, fontSize = 18.sp) }
+        Text(value, color = TextDark, fontWeight = FontWeight.Bold, fontSize = 20.sp, modifier = Modifier.padding(top = 5.dp))
+    }
+}
+
+@Composable
+private fun Metric(value: String, label: String) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) { Text(value, color = Green, fontSize = 18.sp, fontWeight = FontWeight.Bold); Text(label, color = Muted, fontSize = 10.sp) }
+}
+
+@Composable
+private fun EmptyHomeScreen(onNew: () -> Unit) {
+    Page { Header("خانه"); Spacer(Modifier.height(90.dp)); EmptyState("هنوز تعهدی ثبت نکرده‌اید.", "می‌توانید از اینجا تعهدات خود را ثبت و پیگیری کنید.", "ثبت اولین تعهد", onNew) }
+}
+
+@Composable
+private fun CommitmentsScreen(items: List<CommitmentEntity>, activities: List<ActivityEntity>, onNew: () -> Unit, onOpen: (CommitmentEntity) -> Unit, onHistory: () -> Unit) {
+    var query by remember { mutableStateOf("") }
+    var filter by remember { mutableStateOf("همه") }
+    val visible = items.filter { it.title.contains(query, true) && (filter == "همه" || it.type == filter || (filter == "مالی" && it.type in ZemmeViewModel.financialTypes)) }
+    Page {
+        Header("تعهدات")
+        Text("${items.size} تعهد فعال", color = Muted, fontSize = 12.sp)
+        OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(top = 12.dp), placeholder = { Text("جستجوی تعهد") }, singleLine = true, shape = RoundedCornerShape(12.dp))
+        Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf("همه", "نماز قضا", "روزه قضا", "مالی").forEach { tag ->
+                FilterChip(selected = filter == tag, onClick = { filter = tag }, label = { Text(tag, fontSize = 10.sp) })
+            }
+        }
+        if (visible.isEmpty()) EmptyState("تعهدی برای نمایش وجود ندارد", "برای شروع، تعهد جدید خود را ثبت کنید.", "تعهد جدید", onNew)
+        else visible.forEach { item -> CommitmentCard(item, activities.filter { it.commitmentId == item.id }, onClick = { onOpen(item) }) }
+        Spacer(Modifier.height(12.dp)); PrimaryButton("ثبت تعهد جدید", onNew)
+        Text("تاریخچه تعهدات  ›", Modifier.fillMaxWidth().clickable { onHistory() }.padding(vertical = 18.dp), color = Green, textAlign = TextAlign.Center)
+    }
+}
+
+@Composable
+private fun CommitmentCard(item: CommitmentEntity, records: List<ActivityEntity>, onClick: () -> Unit) {
+    val financialProgress = FinancialProgress.from(item.amountToman, records.filter { it.isPayment }.map { it.amountToman })
+    val paid = financialProgress.paid
+    val amountLeft = financialProgress.remaining
+    Card(Modifier.fillMaxWidth().padding(bottom = 10.dp).clickable { onClick() }, shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+        Column(Modifier.padding(15.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text(item.title, fontWeight = FontWeight.Bold, color = TextDark); Text("فعال", color = Green, fontSize = 10.sp, modifier = Modifier.background(SoftGreen, CircleShape).padding(horizontal = 9.dp, vertical = 4.dp)) }
+            Text(item.type, color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 5.dp))
+            if (item.amountToman > 0) {
+                Text("مانده: ${formatToman(amountLeft)} تومان", color = Green, fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp))
+                LinearProgressIndicator(progress = { if (item.amountToman > 0) financialProgress.fractionPaid else 0f }, modifier = Modifier.fillMaxWidth().padding(top = 7.dp), color = Green, trackColor = SoftGreen)
+            } else if (item.targetCount > 0) Text("هدف: ${item.targetCount} ${item.unit}", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
+        }
+    }
+}
+
+@Composable
+private fun NewCommitmentScreen(onBack: () -> Unit, onSave: (String, String, Int, String, Long, String) -> Unit) {
+    var title by remember { mutableStateOf("") }
+    var type by remember { mutableStateOf("نماز قضا") }
+    var count by remember { mutableStateOf("") }
+    var amount by remember { mutableStateOf("") }
+    var note by remember { mutableStateOf("") }
+    var fajr by remember { mutableStateOf("") }; var dhuhr by remember { mutableStateOf("") }; var asr by remember { mutableStateOf("") }; var maghrib by remember { mutableStateOf("") }; var isha by remember { mutableStateOf("") }
+    var monetaryRight by remember { mutableStateOf(false) }
+    val breakdown = "صبح:$fajr|ظهر:$dhuhr|عصر:$asr|مغرب:$maghrib|عشا:$isha"
+    val prayerTotal = listOf(fajr, dhuhr, asr, maghrib, isha).sumOf { it.toIntOrNullLocalized() ?: 0 }
+    val financial = type in ZemmeViewModel.financialTypes || (type == "حق الناس" && monetaryRight)
+    Page {
+        Header("تعهد جدید", onBack = onBack)
+        Text("نوع تعهد", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = TextDark)
+        var expanded by remember { mutableStateOf(false) }
+        Box {
+            OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(11.dp), colors = ButtonDefaults.outlinedButtonColors(contentColor = TextDark)) { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text(type); Text("⌄") } }
+            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) { ZemmeViewModel.types.forEach { DropdownMenuItem(text = { Text(it) }, onClick = { type = it; expanded = false }) } }
+        }
+        Field("عنوان تعهد", title, { title = it }, "عنوان را وارد کنید")
+        if (type == "حق الناس") { Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(checked = monetaryRight, onCheckedChange = { monetaryRight = it }, colors = CheckboxDefaults.colors(checkedColor = Green)); Text("این تعهد مالی است و با تومان ثبت می‌شود", color = TextDark, fontSize = 12.sp) } }
+        if (financial) Field("مبلغ کل (تومان)", amount, { amount = it }, "مثلاً ۵۰۰۰۰۰", true)
+        else if (type == "نماز قضا") {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) { Column(Modifier.weight(1f)) { Field("صبح", fajr, { fajr = it }, "تعداد نماز صبح", true); Field("عصر", asr, { asr = it }, "تعداد نماز عصر", true); Field("عشا", isha, { isha = it }, "تعداد نماز عشا", true) }; Column(Modifier.weight(1f)) { Field("ظهر", dhuhr, { dhuhr = it }, "تعداد نماز ظهر", true); Field("مغرب", maghrib, { maghrib = it }, "تعداد نماز مغرب", true) } }
+        } else Field("تعداد / مقدار", count, { count = it }, "تعداد مورد تعهد", true)
+        Field("یادداشت (اختیاری)", note, { note = it }, "یادداشت خود را بنویسید", singleLine = false)
+        Text("تاریخ ثبت: امروز", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(vertical = 8.dp))
+        Spacer(Modifier.height(8.dp))
+        PrimaryButton("ذخیره تعهد", onClick = { onSave(title, type, if (type == "نماز قضا") prayerTotal else count.toIntOrNullLocalized() ?: 0, note, amount.toLongOrNullLocalized() ?: 0L, breakdown) }, enabled = title.isNotBlank() && (!financial || (amount.toLongOrNullLocalized() ?: 0L) > 0) && (if (type == "نماز قضا") prayerTotal > 0 else financial || (count.toIntOrNullLocalized() ?: 0) > 0))
+        Text("انصراف", Modifier.fillMaxWidth().clickable { onBack() }.padding(14.dp), textAlign = TextAlign.Center, color = Muted)
+    }
+}
+
+@Composable
+private fun CommitmentDetailScreen(item: CommitmentEntity, records: List<ActivityEntity>, onBack: () -> Unit, onRecord: () -> Unit, onArchive: () -> Unit) {
+    val financialProgress = FinancialProgress.from(item.amountToman, records.filter { it.isPayment }.map { it.amountToman })
+    val paid = financialProgress.paid
+    val balance = financialProgress.remaining
+    val quantityDone = records.filter { !it.isPayment }.sumOf { it.quantity }
+    Page {
+        Header(item.title, onBack = onBack)
+        Text(item.type, color = Green, fontSize = 12.sp, modifier = Modifier.background(SoftGreen, CircleShape).padding(horizontal = 10.dp, vertical = 5.dp))
+        Panel(Modifier.padding(top = 14.dp)) {
+            Text("پیشرفت کلی", color = TextDark, fontWeight = FontWeight.Bold)
+            if (item.amountToman > 0) {
+                Row(Modifier.fillMaxWidth().padding(vertical = 15.dp), horizontalArrangement = Arrangement.SpaceBetween) { Metric(formatToman(item.amountToman), "مبلغ کل (تومان)"); Metric(formatToman(paid), "پرداخت‌شده"); Metric(formatToman(balance), "باقی‌مانده") }
+                LinearProgressIndicator(progress = { financialProgress.fractionPaid }, modifier = Modifier.fillMaxWidth(), color = Green, trackColor = SoftGreen)
+            } else {
+                Text("${quantityDone} از ${item.targetCount} ${item.unit} انجام شده", color = Muted, modifier = Modifier.padding(vertical = 12.dp))
+                LinearProgressIndicator(progress = { if (item.targetCount > 0) quantityDone.toFloat().div(item.targetCount).coerceIn(0f, 1f) else 0f }, modifier = Modifier.fillMaxWidth(), color = Green, trackColor = SoftGreen)
+            }
+        }
+        SectionTitle(if (item.amountToman > 0) "تاریخچه پرداخت‌ها" else "فعالیت‌های ثبت‌شده")
+        if (records.isEmpty()) Text("هنوز فعالیتی ثبت نشده است.", color = Muted, fontSize = 12.sp)
+        records.forEach { record ->
+            Panel(Modifier.padding(bottom = 8.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(if (record.isPayment) "پرداخت ثبت‌شده" else "فعالیت ثبت‌شده", color = TextDark, fontWeight = FontWeight.Medium)
+                    Text(if (record.isPayment) "${formatToman(record.amountToman)} تومان" else "${record.quantity} مورد", color = Green)
+                }
+                if (record.note.isNotBlank()) Text(record.note, color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp))
+            }
+        }
+        PrimaryButton(if (item.amountToman > 0) "ثبت پرداخت / فعالیت" else "ثبت فعالیت", onRecord)
+        Text("بایگانی تعهد", Modifier.fillMaxWidth().clickable { onArchive() }.padding(15.dp), textAlign = TextAlign.Center, color = Muted)
+    }
+}
+
+@Composable
+private fun ActivityEntryScreen(item: CommitmentEntity, remainingBalance: Long, onBack: () -> Unit, onSave: (Int, Long, String, Boolean, String) -> Unit) {
+    var qty by remember { mutableStateOf("") }
+    var amount by remember { mutableStateOf("") }
+    var note by remember { mutableStateOf("") }
+    var prayerFajr by remember { mutableStateOf("") }; var prayerDhuhr by remember { mutableStateOf("") }; var prayerAsr by remember { mutableStateOf("") }; var prayerMaghrib by remember { mutableStateOf("") }; var prayerIsha by remember { mutableStateOf("") }
+    val prayerTotal = listOf(prayerFajr, prayerDhuhr, prayerAsr, prayerMaghrib, prayerIsha).sumOf { it.toIntOrNullLocalized() ?: 0 }
+    val prayerBreakdown = "صبح:$prayerFajr|ظهر:$prayerDhuhr|عصر:$prayerAsr|مغرب:$prayerMaghrib|عشا:$prayerIsha"
+    var payment by remember { mutableStateOf(item.amountToman > 0) }
+    Page {
+        Header("ثبت فعالیت", onBack = onBack)
+        Panel { Text(item.title, color = TextDark, fontWeight = FontWeight.Bold); Text(item.type, color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp)) }
+        if (item.amountToman > 0) {
+            Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = payment, onClick = { payment = true }, label = { Text("ثبت پرداخت") })
+                FilterChip(selected = !payment, onClick = { payment = false }, label = { Text("ثبت فعالیت") })
+            }
+            if (payment) Field("مبلغ پرداخت (تومان)", amount, { amount = it }, "مبلغ را وارد کنید", true)
+            else Field("تعداد / مقدار", qty, { qty = it }, "مقدار", true)
+        } else if (item.type == "نماز قضا") {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.weight(1f)) { Field("صبح", prayerFajr, { prayerFajr = it }, "تعداد", true); Field("عصر", prayerAsr, { prayerAsr = it }, "تعداد", true); Field("عشا", prayerIsha, { prayerIsha = it }, "تعداد", true) }
+                Column(Modifier.weight(1f)) { Field("ظهر", prayerDhuhr, { prayerDhuhr = it }, "تعداد", true); Field("مغرب", prayerMaghrib, { prayerMaghrib = it }, "تعداد", true) }
+            }
+        } else Field("تعداد انجام‌شده", qty, { qty = it }, "تعداد", true)
+        Field("یادداشت (اختیاری)", note, { note = it }, "توضیحات فعالیت", singleLine = false)
+        Text("تاریخ فعالیت: امروز", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(vertical = 8.dp))
+        val validEntry = when { item.amountToman > 0 && payment -> (amount.toLongOrNullLocalized() ?: 0L) in 1..remainingBalance; item.type == "نماز قضا" -> prayerTotal > 0; else -> (qty.toIntOrNullLocalized() ?: 0) > 0 }
+        PrimaryButton("ثبت فعالیت", onClick = { onSave(if (item.type == "نماز قضا") prayerTotal else qty.toIntOrNullLocalized() ?: 0, amount.toLongOrNullLocalized() ?: 0L, note, payment && item.amountToman > 0, prayerBreakdown) }, enabled = validEntry)
+    }
+}
+
+@Composable
+private fun HistoryScreen(items: List<CommitmentEntity>, activities: List<ActivityEntity>, onBack: () -> Unit, onOpen: (CommitmentEntity) -> Unit) {
+    var tab by remember { mutableStateOf("تکمیل‌شده") }
+    val completed = items.filter { item ->
+        if (item.amountToman > 0) activities.filter { it.commitmentId == item.id && it.isPayment }.sumOf { it.amountToman } >= item.amountToman
+        else item.targetCount > 0 && activities.filter { it.commitmentId == item.id && !it.isPayment }.sumOf { it.quantity } >= item.targetCount
+    }
+    val visible = if (tab == "تکمیل‌شده") completed else items.filter { it.archived }
+    Page {
+        Header("تاریخچه تعهدات", onBack = onBack)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("تکمیل‌شده", "بایگانی‌شده").forEach { FilterChip(selected = tab == it, onClick = { tab = it }, label = { Text(it) }) }
+        }
+        if (visible.isEmpty()) EmptyState("هنوز تعهدی در این بخش ندارید.", "تعهدات تکمیل‌شده و بایگانی‌شده در این بخش نمایش داده می‌شوند.")
+        else visible.forEach { item -> CommitmentCard(item, activities.filter { it.commitmentId == item.id }, onClick = { onOpen(item) }) }
+    }
+}
+
+@Composable
+private fun PlannerScreen(plans: List<PlanEntity>, onAdd: (String, String, String) -> Unit, onToggle: (Long, Boolean) -> Unit) {
+    var title by remember { mutableStateOf("") }
+    var time by remember { mutableStateOf("08:00") }
+    var selectedDay by remember { mutableIntStateOf(0) }
+    val selectedDateKey = jalaliDateKey(selectedDay)
+    Page {
+        Header("برنامه‌ریزی")
+        SectionTitle("برنامه‌های فعال")
+        if (plans.isEmpty()) Panel { Text("برنامه‌ای ثبت نشده است.", color = Muted, fontSize = 12.sp) }
+        plans.forEach { plan ->
+            Panel(Modifier.padding(bottom = 8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = plan.completed, onCheckedChange = { onToggle(plan.id, it) }, colors = CheckboxDefaults.colors(checkedColor = Green))
+                    Column(Modifier.weight(1f)) { Text(plan.title, color = TextDark, fontWeight = FontWeight.Medium); Text("${plan.dateKey}  •  ${plan.timeLabel}", color = Muted, fontSize = 11.sp) }
+                    Text(if (plan.completed) "انجام شد" else "فعال", color = Green, fontSize = 10.sp)
+                }
+            }
+        }
+        SectionTitle("افزودن برنامه")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(selected = selectedDay == 0, onClick = { selectedDay = 0 }, label = { Text("امروز") })
+            FilterChip(selected = selectedDay == 1, onClick = { selectedDay = 1 }, label = { Text("فردا") })
+        }
+        Field("عنوان برنامه", title, { title = it }, "مثلاً نماز صبح")
+        Field("زمان", time, { time = it }, "08:00")
+        PrimaryButton("افزودن به برنامه", onClick = { onAdd(title, selectedDateKey, time); title = "" }, enabled = title.isNotBlank())
+        SectionTitle("برنامه هفتگی")
+        Panel {
+            Text("برنامه‌ها بر اساس تاریخ انتخاب‌شده ذخیره می‌شوند.", color = TextDark, fontWeight = FontWeight.Medium)
+            Text("تاریخ انتخابی: ${formatPersianDateKey(selectedDateKey)}", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp))
+        }
+    }
+}
+
+@Composable
+private fun JourneyScreen(items: List<CommitmentEntity>, activities: List<ActivityEntity>) {
+    val baseCalendar = remember { PersianCalendar() }
+    var monthOffset by remember { mutableIntStateOf(0) }
+    var selectedMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    val monthCalendar = remember(monthOffset) {
+        (baseCalendar.clone() as PersianCalendar).apply {
+            add(Calendar.MONTH, monthOffset)
+            set(Calendar.DAY_OF_MONTH, 1)
+        }
+    }
+    val year = monthCalendar.get(Calendar.YEAR)
+    val month = monthCalendar.get(Calendar.MONTH)
+    val daysInMonth = monthCalendar.getActualMaximum(Calendar.DAY_OF_MONTH)
+    val firstWeekdayOffset = (monthCalendar.get(Calendar.DAY_OF_WEEK) - Calendar.SATURDAY + 7) % 7
+    val monthLabel = remember(monthOffset) {
+        IcuSimpleDateFormat("MMMM yyyy", Locale("fa", "IR")).format(monthCalendar.time)
+    }
+    val selectedCalendar = remember(selectedMillis) {
+        PersianCalendar().apply { timeInMillis = selectedMillis }
+    }
+    val selectedYear = selectedCalendar.get(Calendar.YEAR)
+    val selectedMonth = selectedCalendar.get(Calendar.MONTH)
+    val selectedDay = selectedCalendar.get(Calendar.DAY_OF_MONTH)
+    val dayActivities = activities.filter { activity ->
+        val date = PersianCalendar().apply { timeInMillis = activity.occurredAt }
+        date.get(Calendar.YEAR) == selectedYear &&
+            date.get(Calendar.MONTH) == selectedMonth &&
+            date.get(Calendar.DAY_OF_MONTH) == selectedDay
+    }
+    val slots = (List(firstWeekdayOffset) { 0 } + (1..daysInMonth)).chunked(7)
+
+    Page {
+        Header("مسیر من")
+        Panel {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("‹", Modifier.clickable { monthOffset-- }.padding(8.dp), color = Green, fontSize = 24.sp)
+                Text(monthLabel, color = TextDark, fontWeight = FontWeight.Bold)
+                Text("›", Modifier.clickable { monthOffset++ }.padding(8.dp), color = Green, fontSize = 24.sp)
+            }
+            Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 8.dp), horizontalArrangement = Arrangement.SpaceAround) {
+                listOf("ش", "ی", "د", "س", "چ", "پ", "ج").forEach { Text(it, color = Muted, fontSize = 11.sp, modifier = Modifier.weight(1f), textAlign = TextAlign.Center) }
+            }
+            slots.forEach { week ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround) {
+                    week.forEach { day ->
+                        if (day == 0) {
+                            Box(Modifier.weight(1f).height(42.dp))
+                        } else {
+                            val dayCalendar = (monthCalendar.clone() as PersianCalendar).apply { set(Calendar.DAY_OF_MONTH, day) }
+                            val hasActivity = activities.any { activity ->
+                                val d = PersianCalendar().apply { timeInMillis = activity.occurredAt }
+                                d.get(Calendar.YEAR) == year && d.get(Calendar.MONTH) == month && d.get(Calendar.DAY_OF_MONTH) == day
+                            }
+                            val selected = selectedYear == year && selectedMonth == month && selectedDay == day
+                            Column(
+                                Modifier.weight(1f).height(42.dp).clickable { selectedMillis = dayCalendar.timeInMillis },
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center
+                            ) {
+                                Text(
+                                    formatPersianNumber(day),
+                                    modifier = Modifier.background(if (selected) Green else Color.Transparent, CircleShape).padding(horizontal = 8.dp, vertical = 3.dp),
+                                    color = if (selected) Color.White else TextDark,
+                                    fontSize = 12.sp
+                                )
+                                if (hasActivity) Box(Modifier.padding(top = 2.dp).size(4.dp).background(if (selected) Green else Color(0xFF91AA9B), CircleShape))
+                            }
+                        }
+                    }
+                    repeat((7 - week.size).coerceAtLeast(0)) { Box(Modifier.weight(1f).height(42.dp)) }
+                }
+            }
+        }
+        SectionTitle("جزئیات روز انتخاب‌شده")
+        Panel {
+            Text("${formatPersianNumber(selectedDay)} ${IcuSimpleDateFormat("MMMM yyyy", Locale("fa", "IR")).format(selectedCalendar.time)}", color = TextDark, fontWeight = FontWeight.Bold)
+            Text("${formatPersianNumber(dayActivities.size)} فعالیت در این روز ثبت شده است.", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
+        }
+        SectionTitle("فعالیت‌های ثبت‌شده")
+        if (dayActivities.isEmpty()) {
+            EmptyState("برای این روز فعالیتی ثبت نشده است.", "با ثبت فعالیت‌های روزانه، مسیر پیشرفت شما در این تقویم نمایش داده می‌شود.")
+        } else {
+            dayActivities.forEach { activity ->
+                val related = items.firstOrNull { it.id == activity.commitmentId }
+                Panel(Modifier.padding(bottom = 8.dp)) {
+                    Text(related?.title ?: "تعهد", color = TextDark, fontWeight = FontWeight.Medium)
+                    Text(
+                        if (activity.isPayment) "${formatToman(activity.amountToman)} تومان پرداخت" else "${formatPersianNumber(activity.quantity)} مورد فعالیت",
+                        color = Green, fontSize = 12.sp, modifier = Modifier.padding(top = 5.dp)
+                    )
+                    if (activity.note.isNotBlank()) Text(activity.note, color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
+                }
+            }
+        }
+    }
+}
+
+private fun formatPersianNumber(value: Int): String =
+    NumberFormat.getNumberInstance(Locale("fa", "IR")).format(value)
+
+@Composable
+private fun ProfileScreen(onExport: () -> Unit, onImport: () -> Unit) {
+    val context = LocalContext.current
+    val preferences = remember { context.getSharedPreferences("zemme_preferences", android.content.Context.MODE_PRIVATE) }
+    var reminders by remember { mutableStateOf(preferences.getBoolean("reminders", true)) }
+    var calendar by remember { mutableStateOf(preferences.getBoolean("jalali_calendar", true)) }
+    var notifications by remember { mutableStateOf(preferences.getBoolean("notifications", false)) }
+    var confirmRestore by remember { mutableStateOf(false) }
+    if (confirmRestore) {
+        AlertDialog(
+            onDismissRequest = { confirmRestore = false },
+            title = { Text("بازیابی نسخه پشتیبان") },
+            text = { Text("اطلاعات فعلی برنامه با اطلاعات فایل پشتیبان جایگزین می‌شود. ادامه می‌دهید؟") },
+            confirmButton = {
+                TextButton(onClick = { confirmRestore = false; onImport() }) { Text("بله، بازیابی شود", color = Green) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmRestore = false }) { Text("انصراف") }
+            },
+            containerColor = Color.White
+        )
+    }
+    Page {
+        Header("پروفایل")
+        Panel {
+            Text("حساب کاربری", color = TextDark, fontWeight = FontWeight.Bold)
+            Text("اطلاعات شما فقط روی این دستگاه ذخیره می‌شود.", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 5.dp))
+        }
+        SectionTitle("تنظیمات و شخصی‌سازی")
+        Panel {
+            SettingSwitch("یادآوری‌ها", "یادآوری فعالیت‌های روزانه", reminders) { reminders = it; preferences.edit().putBoolean("reminders", it).apply() }
+            Divider(color = Line)
+            SettingSwitch("تقویم شمسی", "نمایش تاریخ‌ها به تقویم شمسی", calendar) { calendar = it; preferences.edit().putBoolean("jalali_calendar", it).apply() }
+            Divider(color = Line)
+            SettingSwitch("اعلان‌ها", "فعال‌سازی اعلان‌های برنامه", notifications) { notifications = it; preferences.edit().putBoolean("notifications", it).apply() }
+        }
+        SectionTitle("پشتیبان‌گیری")
+        Panel {
+            Text("پشتیبان‌گیری محلی", color = TextDark, fontWeight = FontWeight.Medium)
+            Text("فایل پشتیبان شامل تعهدات، فعالیت‌ها، پرداخت‌ها و برنامه‌هاست. فایل را در فضای امن نگهداری کنید.", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(vertical = 8.dp))
+            PrimaryButton("تهیه نسخه پشتیبان", onClick = onExport)
+            OutlinedButton(onClick = { confirmRestore = true }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp), shape = RoundedCornerShape(12.dp)) { Text("بازیابی نسخه پشتیبان", color = Green) }
+            Text("توجه: بازیابی، اطلاعات فعلی برنامه را با اطلاعات فایل جایگزین می‌کند.", color = Muted, fontSize = 10.sp, modifier = Modifier.padding(top = 8.dp))
+        }
+        SectionTitle("درباره برنامه")
+        Panel { Text("Zemme", color = TextDark, fontWeight = FontWeight.Bold); Text("نسخه ۱.۰.۰", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 5.dp)) }
+    }
+}
+
+@Composable
+private fun SettingSwitch(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) { Text(title, color = TextDark, fontSize = 13.sp); Text(subtitle, color = Muted, fontSize = 10.sp) }
+        Switch(checked = checked, onCheckedChange = onChange, colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = Green))
+    }
+}
+
+private fun String.normalizedNumericInput(): String = map { ch ->
+    when (ch) {
+        in '۰'..'۹' -> ('0'.code + (ch.code - '۰'.code)).toChar()
+        in '٠'..'٩' -> ('0'.code + (ch.code - '٠'.code)).toChar()
+        else -> ch
+    }
+}.joinToString("").filter { it.isDigit() || it == '-' }
+
+private fun String.toIntOrNullLocalized(): Int? = normalizedNumericInput().toIntOrNull()
+private fun String.toLongOrNullLocalized(): Long? = normalizedNumericInput().toLongOrNull()
+
+private fun jalaliDateKey(dayOffset: Int): String {
+    val calendar = PersianCalendar()
+    calendar.add(Calendar.DAY_OF_MONTH, dayOffset)
+    return "%04d/%02d/%02d".format(Locale.US, calendar.get(Calendar.YEAR), calendar.get(Calendar.MONTH) + 1, calendar.get(Calendar.DAY_OF_MONTH))
+}
+
+private fun formatPersianDateKey(key: String): String =
+    key.split("/").mapNotNull { it.toIntOrNullLocalized() }.joinToString("/") { NumberFormat.getNumberInstance(Locale("fa", "IR")).format(it) }
+
+private fun formatToman(value: Long): String = NumberFormat.getNumberInstance(Locale("fa", "IR")).format(value)
