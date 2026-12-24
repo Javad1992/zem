@@ -44,6 +44,16 @@ jobs:
           echo "App module plugin declarations:"
           sed -n '1,25p' app/build.gradle.kts
 
+          echo "---- app/build.gradle.kts ----"
+          cat app/build.gradle.kts
+          echo "---- Hilt references ----"
+          grep -RInE "Hilt|Inject|hiltViewModel|EntryPoint|ViewModelProvider|by viewModels" app/src/main || true
+          echo "---- application and activity ----"
+          sed -n '1,180p' app/src/main/java/com/zemme/app/ZemmeApplication.kt 2>/dev/null || true
+          sed -n '1,180p' app/src/main/java/com/zemme/app/MainActivity.kt
+          echo "---- DI module ----"
+          find app/src/main -iname '*Module*' -o -iname '*Factory*' | while read f; do echo "### $f"; cat "$f"; done
+
           # Use stable plugin versions for the CI build.
           sed -i 's/com.android.application") version "9.6.0"/com.android.application") version "9.5.0"/' build.gradle.kts
           sed -i 's/version "2.5.0"/version "2.4.21"/g' build.gradle.kts
