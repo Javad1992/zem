@@ -35,6 +35,19 @@ jobs:
           unzip -q "$ARCHIVE" -d extracted
           test -f extracted/Zemme/settings.gradle.kts
           cp -a extracted/Zemme/. .
+          # Compose 1.13.1 requires Android API 37.2 (API 37, minor level 2).
+          if grep -qE 'compileSdk[[:space:]]*=[[:space:]]*37([[:space:]]|$)' app/build.gradle.kts && ! grep -q 'compileSdkMinor' app/build.gradle.kts; then
+            sed -i '/compileSdk[[:space:]]*=[[:space:]]*37/a\\    compileSdkMinor = 2' app/build.gradle.kts
+          fi
+          # Hilt 2.59.2's metadata reader must match the Kotlin 2.4 compiler metadata.
+          if ! grep -q 'kotlin-metadata-jvm:2.4.21' app/build.gradle.kts; then
+            cat >> app/build.gradle.kts <<'GRADLE'
+
+configurations.configureEach {
+    resolutionStrategy.force("org.jetbrains.kotlin:kotlin-metadata-jvm:2.4.21")
+}
+GRADLE
+          fi
           # AGP 9 new DSL is incompatible with the legacy Kotlin Android plugin.
           # Keep the current KAPT-based project setup while temporarily using the old DSL.
           if ! grep -q "^android.newDsl=" gradle.properties; then
